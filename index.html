@@ -8,8 +8,8 @@
     <title>TrainFor</title>
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link rel="icon" href="./icon-192.png" />
-    <link rel="manifest" href="./manifest.webmanifest?v=2.0.0" />
-    <link rel="stylesheet" href="./styles.css?v=2.0.0" />
+    <link rel="manifest" href="./manifest.webmanifest?v=2.1.0" />
+    <link rel="stylesheet" href="./styles.css?v=2.1.0" />
   </head>
   <body>
     <div class="update-banner" id="updateBanner" hidden>
@@ -167,10 +167,11 @@
           <div>
             <p class="eyebrow">Active training block</p>
             <h1>12-Week VO₂ Max Rebuild</h1>
-            <p>Build the base. Build the engine. Peak the block.</p>
+            <p id="blockSummary"></p>
           </div>
           <label class="program-select"><span>Program</span><select id="programSelector"></select></label>
         </div>
+        <div class="programTools"><strong id="blockFacts"></strong><button id="openLibrary">Explore programs <span>↗</span></button></div>
         <div class="phase-tabs" id="phaseTabs">
           <button class="active" data-phase="1">Weeks 1–4<br /><small>Build the Base</small></button>
           <button data-phase="2">Weeks 5–8<br /><small>Build the Engine</small></button>
@@ -216,9 +217,9 @@
           <h1>Progress</h1>
           <p>Compare VO₂ and fitness trends every 2–4 weeks.</p>
         </div>
-        <section class="card" id="trend"><div class="trend-switch"><button data-metric="vo2">VO₂ max</button><button data-metric="weight">Weight</button><button data-metric="restingHr">Resting HR</button><button data-metric="minutes">Time</button></div><div id="chart"></div></section>
+        <article id="programProgress" class="card" hidden></article><section class="card" id="trend"><div class="trend-switch"><button data-metric="vo2">VO₂ max</button><button data-metric="weight">Weight</button><button data-metric="restingHr">Resting HR</button><button data-metric="minutes">Time</button></div><div id="chart"></div></section>
         <form class="card form-card" id="weeklyCheckinForm">
-          <div class="card-heading"><div><p class="eyebrow">Weekly check-in</p><h2>Engine metrics</h2></div></div>
+          <div class="card-heading"><div><p class="eyebrow">Weekly check-in</p><h2>Weekly measurements</h2></div></div>
           <div class="form-grid">
             <label class="field date-field"><span>Date</span><span class="date-control"><span class="date-display">Choose date</span><input type="date" name="date" required aria-label="Weekly check-in date" /></span></label>
             <label class="field"><span>VO₂ max estimate</span><input type="number" name="vo2" min="10" max="90" step="0.1" /></label>
@@ -309,6 +310,9 @@
     </nav>
 
     <dialog id="daySheet"><div class="dialog-heading"><h2 id="dayTitle"></h2><button class="icon-button" id="dayClose" aria-label="Close">×</button></div><div id="dayInfo"></div><button id="dayLog" class="primary-button">Open log</button></dialog>
+    <dialog id="programBook" aria-labelledby="bookTitle">
+      <div class="dialog-heading"><div><p class="eyebrow">TrainFor · 12 weeks</p><h2 id="bookTitle"></h2></div><button class="icon-button" id="closeLibrary" aria-label="Close programs">×</button></div><div id="bookContent"></div>
+    </dialog>
     <dialog id="settingsDialog">
       <div class="dialog-heading"><div><p class="eyebrow">Local-first</p><h2>Settings & privacy</h2></div><button class="icon-button" id="closeSettings" aria-label="Close settings">×</button></div>
       <label class="field"><span>Active program</span><select id="settingsProgramSelector"></select></label>
@@ -393,6 +397,6 @@
     </div>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="./app.js?v=2.0.0"></script>
+    <script src="./app.js?v=2.1.0"></script>
   </body>
 </html>

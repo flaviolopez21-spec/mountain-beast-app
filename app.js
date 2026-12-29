@@ -270,16 +270,145 @@ const PROGRAMS = {
     badges: CARDIO_BADGES
   }
 };
-const FUTURE_PROGRAMS = ["5K Builder", "Strength Base", "Ruck Builder", "Health + Longevity", "Conditioning", "Maintenance Mode"];
+// Program definitions are included in the app bundle for offline use.
+// Each timed block supplies the written prescription and the timer from the same values.
+const catalog = {
+  "vo2-rebuild": ["VO₂ Intervals", "Build aerobic capacity with walking, controlled intervals and a weekly long outing.", ["Base","Intervals","Peak"],"Walking route or treadmill, weights","Keep one easy walk, one interval day and one strength day."],
+  "cardio-hiking": ["Long Walk/Hike/Ruck","Prepare for longer days on trail with hills, mobility and progressive hikes.",["Footing","Climbing","Distance"],"Hills or incline, bands, walking shoes","Prioritize one easy walk, one mobility day and one hike."],
+  "5k-builder": ["Run / Walk","Build toward a comfortable 5K with three run/walk sessions each week.",["Run & walk","Longer runs","5K route"],"Walking shoes and a flat route","Keep two easy run/walk days separated by at least one day off running."],
+  "strength-base": ["Strength A","Practice full-body lifting twice a week and build toward a controlled 5×5 on your main lifts.",["Technique","Build sets","Consolidate"],"Gym or dumbbells and a bench","Keep A and B on separate days with at least one rest day between. Use fewer sets if needed."],
+  "ruck-builder": ["Long Walk/Hike/Ruck","Start unloaded and build toward an hour on foot with an optional light pack.",["Unloaded","Light pack","Time on feet"],"Flat route, comfortable pack and shoes","Keep the unloaded walk and one short pack outing. Skip added weight when tired."],
+  "health-longevity": ["Recovery Walk","Combine regular walks with strength, balance and mobility for everyday movement.",["Habit","Capacity","Routine"],"Walking route, sturdy support and light weights","Take two short walks and do a light strength session. Spread them across the week."],
+  "conditioning": ["Conditioning intervals","Practice repeatable efforts on a bike, rower or brisk walk, with easy recoveries.",["Rhythm","Work bouts","Repeatability"],"Bike, rower or level walking route","Keep one easy session, one interval session and a strength day."],
+  "maintenance": ["Mobility","Keep a repeatable mix of strength and cardio with three free days each week.",["Settle in","Keep steady","Repeat"],"Walking route and basic weights","If time is tight, keep one walk and one full-body session. Resume normally next week."]
+};
+const hikeType="Long Walk/Hike/Ruck";
+const runType="Run / Walk";
+const conditioningType="Conditioning intervals";
+const easyDay=()=>S("Rest","Rest day",0,"Rest",[],["Take the day off. Resume with the next planned session."]);
+function baseWalk(minutes,title="Steady walk",easy=false){
+  return S(easy?"Recovery Walk":"Zone 2 Walk",title,minutes,easy?"2–3/10":"4/10",["5 min easy walking"],
+    [easy?"Walk at a relaxed pace. Take breaks whenever you want.":"Keep a pace that lets you speak in full sentences."],["5 min easy walking"]);
+}
+function movementDay(){
+  return {...S("Mobility","Balance and mobility",15,"2/10",["3 min of easy marching"],
+    ["3 min of gentle ankle circles and calf raises with support.",
+     "3 min of supported heel-to-toe standing. Change the leading foot often.",
+     "3 min of slow shoulder rolls and comfortable standing rotations. Rest as needed."],
+    ["3 min relaxed walking"]), steps:[
+    {label:"Ankles and calves",seconds:180},{label:"Supported balance",seconds:180},{label:"Shoulders and back",seconds:180}
+  ]};
+}
+function liftDay(letter,sets,focus=false){
+  const list=letter==="A"?STRENGTH_A:STRENGTH_B;
+  const movements=list.map((line,i)=>{
+    const primary=letter==="A"?i<2:i===0||i===3;
+    const count=primary?sets:Math.min(sets,2);
+    const reps=i===4&&letter==="A"?"20 sec":primary&&focus?"5":(letter==="B"&&i===1)?"6 per leg":(letter==="B"&&i===4)?"6 per side":"8";
+    return line.split(" — ")[0]+" — "+count+"×"+reps;
+  });
+  return {...S("Strength "+letter,letter==="A"?"Squat and press":"Hinge and press",15+sets*7,focus?"5–7/10":"4–5/10",
+     ["5 min easy movement and unloaded practice reps"],[...movements,"Use a comfortable load with 2–3 good reps left. Rest 1–3 minutes between sets and take longer if needed. Finish with good form even if the timer ends."],
+     ["3 min of easy walking"]),sets,focus,letter,movements};
+}
+function packDay(minutes,lb){
+  const target=lb?`Optional pack up to ${lb} lb total. Use only a weight you have tolerated comfortably. An empty pack is fine.`:"Walk without a pack. Check shoe fit and foot comfort.";
+  return {...S(hikeType,lb?"Light ruck":"Unloaded trail walk",minutes,"3–4/10",["5 min slow walking"],
+    [target,"Use level ground at walking pace. Keep the pack snug. If you add load, hold distance and pace steady. Stop for pain, numbness or hot spots."],["5 min easy walking and a foot check"]),packLimit:lb};
+}
+function timedReps(type,title,n,work,rest){
+  const running=type===runType, warm=running?5:10, cool=5;
+  const action=running?"Easy jog":"Steady push", recovery=running?"Walk":"Easy movement";
+  const steps=Array.from({length:n},(_,i)=>[
+    {label:action,seconds:work,round:i+1,work:true},
+    {label:recovery,seconds:rest,round:i+1}
+  ]).flat();
+  const minutes=warm+cool+n*(work+rest)/60;
+  return {...S(type,title,minutes,running?"4–5/10":"5–6/10",
+    [warm+" min easy "+(running?"walking":"movement on your chosen machine or route")],
+    [`${n} rounds of ${timerText(work)} ${action.toLowerCase()} and ${timerText(rest)} ${recovery.toLowerCase()} (min:sec).`,
+      running?"Run at a pace you can talk through. Walk any part of the run if needed.":"Choose a bike, rower or brisk walk. Keep the same mode for each round and slow down until breathing settles."],
+    [cool+" min easy "+(running?"walking":"movement")]),steps,n,work,rest};
+}
+function lighten(plan){
+  let reduced;
+  if(plan.n)reduced=timedReps(plan.type,plan.title,Math.max(1,Math.floor(plan.n*.65)),plan.work,plan.rest);
+  else if(plan.sets)reduced=liftDay(plan.letter,Math.max(1,Math.floor(plan.sets*.6)),plan.focus);
+  else if(plan.type===hikeType)reduced=packDay(Math.max(12,Math.round(plan.minutes*.65)),0);
+  else if(plan.type==="Mobility")reduced={...movementDay(),minutes:12,steps:movementDay().steps.slice(0,2),main:movementDay().main.slice(0,2)};
+  else reduced=baseWalk(Math.max(12,Math.round(plan.minutes*.65)),"Easy walk",true);
+  if(plan.sets===1)reduced=baseWalk(12,"Easy walk",true);
+  return {week:plan.week,day:plan.day,weekData:plan.weekData,structured:true,...reduced,originalMinutes:plan.minutes,adaptation:reduced.sets?"Use a lighter load and fewer sets.":"Keep it easy today. Stop early if needed.",effort:reduced.sets?"3–4/10":"2–3/10"};
+}
+function addProgram(id,shortName,labels,makeDays,tips){
+  const badges=labels.split("|");
+  const weeks=badges.map((label,i)=>{
+    const phase=1+Math.floor(i/4);
+    const days=makeDays(i);
+    const minutes=days.reduce((t,day)=>t+day.minutes,0);
+    const victory=tips[i%4];
+    const theme=catalog[id][2][phase-1];
+    return {phase,theme,target:minutes+" min total",victory,days:days.map(day=>({...day,structured:true}))};
+  });
+  PROGRAMS[id]={id,shortName,name:"12-Week "+shortName,weeks,badges};
+}
+addProgram("5k-builder","5K Builder",
+ "First strides|Find a rhythm|Two-minute stretches|Easy reset|Stay relaxed|Even pacing|More running|Step back|Longer stretches|Steady legs|Dress rehearsal|5K week",
+ i=>{
+   const [n,work,rest]=[[6,60,120],[7,60,120],[6,120,120],[5,120,120],[5,180,120],[4,240,120],[4,300,120],[3,300,120],[3,420,120],[3,480,120],[2,720,120],[2,480,120]][i];
+   const run=(title,count)=>timedReps(runType,title,count,work,rest);
+   const finish=S("Benchmark","5K run / walk",55,"4–5/10",["5 min brisk walk"],
+     ["If ready, use a measured 5 km (3.11 mi) route. Alternate easy jogging and walking as needed. Start measuring the route after your warm-up.",
+      "The 45-minute main timer is a guide. Finish at your own pace or stop earlier. Log actual distance and time even if you stop short."],["5 min easy walk"]);
+   return [run("Easy run / walk",n),movementDay(),run("Short run / walk",Math.max(2,n-1)),easyDay(),easyDay(),i===11?finish:run("Weekend run / walk",n),easyDay()];
+ },["Keep the jog conversational. Walking the whole session is fine.","Aim to finish the last repeat as smoothly as the first.","Leave at least one day between runs.","Check how you recovered before trying a longer run."]);
+addProgram("strength-base","Strength Base",
+ "First set|Technique first|Solid footing|Light week|Third set|Repeatable reps|Four sets|Reset|Stable load|Five by five|Clean reps|Form check",
+ i=>{
+   const sets=[2,2,3,2,3,3,4,2,4,5,5,3][i];
+   return [liftDay("A",sets,true),baseWalk(20,"Easy walk",true),easyDay(),liftDay("B",sets,true),easyDay(),baseWalk(25,"Weekend walk"),easyDay()];
+ },["Record each movement, the load and how many reps you could still do.","Keep the same load until every rep is controlled.","If adding a set, keep the load steady. Skip any set that would require grinding.","Repeat familiar movements with fewer sets. Compare form at the same weight."]);
+addProgram("ruck-builder","Ruck Builder",
+ "Foot check|Flat trail|Time on feet|Unloaded reset|Pack fit|Repeat the route|Longer trail|Easy miles|Pack check|Steady carry|Trail hour|Route review",
+ i=>{
+   const [minutes,lb]=[[25,0],[30,0],[35,0],[30,0],[30,5],[35,5],[40,5],[35,5],[35,7.5],[45,7.5],[50,7.5],[60,7.5]][i];
+   return [baseWalk(25,"Unloaded walk"),liftDay("B",i%4===3?1:2),easyDay(),baseWalk(20,"Easy walk",true),easyDay(),packDay(minutes,lb),easyDay()];
+ },["Check footwear and strap fit. Add weight only if the last route felt easy.","Keep the same load while you extend walking time.","Finish without changing your stride. Take the pack off if needed.","Write down your load, terrain, distance and foot comfort."]);
+addProgram("health-longevity","Health + Longevity",
+ "Daily rhythm|Easy steps|Steady habit|Recharge|More movement|Full range|Comfortable pace|Breathing room|Regular walks|Stronger routine|Outside time|Keep moving",
+ i=>{
+  const m=[20,22,25,20,28,30,32,25,35,38,40,40][i],sets=i<2||i===3||i===7?1:2;
+  const balanced=liftDay("B",sets);
+  balanced.main.push("During breaks, practice a supported heel-to-toe stance near a counter. Change sides after 10 seconds.");
+  return [baseWalk(m),liftDay("A",sets),baseWalk(m,"Midweek walk"),balanced,baseWalk(m,"Neighborhood loop"),baseWalk(m,"Weekend walk"),easyDay()];
+ },["Find a pace that leaves room for conversation.","Use support for balance work and finish each strength set comfortably.","Build walking time gradually. Split a longer walk into shorter outings if needed.","Review energy, sleep and consistency before choosing the next step."]);
+addProgram("conditioning","Conditioning",
+ "First repeats|Even cadence|Easy recovery|Reset|Controlled pushes|Same pace|Longer effort|Lower volume|Sustainable effort|Full recovery|Strong rhythm|Repeat test",
+ i=>{
+   const [n,work,rest]=[[4,60,120],[5,60,120],[6,60,120],[4,60,120],[6,90,90],[7,90,90],[8,90,90],[5,90,90],[6,120,120],[7,120,120],[8,120,120],[4,60,120]][i];
+   return [timedReps(conditioningType,i===11?"Repeat week one":"Aerobic repeats",n,work,rest),easyDay(),liftDay("A",2),baseWalk(25,"Easy walk",true),easyDay(),timedReps(conditioningType,"Cadence practice",Math.max(3,n-1),work,rest),easyDay()];
+ },["Keep the same machine or route so you can compare efforts.","Choose an effort you can repeat at the same pace.","Use the full recovery. End early if breathing does not settle.","Compare how the same pace feels with fewer rounds."]);
+addProgram("maintenance","Maintenance Mode",
+ "Anchor days|Steady week|Hold the line|Easy reset|Back in rhythm|Same effort|Reliable routine|Light week|Keep the habit|Stay steady|Solid week|Ready to repeat",
+ i=>{
+   const light=i%4===3;
+   return [baseWalk(light?25:35),liftDay("A",light?1:2),easyDay(),baseWalk(light?25:35,"Steady loop"),easyDay(),liftDay("B",light?1:2),easyDay()];
+ },["Pick repeatable walking routes and comfortable working weights.","Keep the same load and compare effort.","Protect your free days. No catch-up sessions are needed.","Use a lighter week before returning to your usual routine."]);
+for(const p of Object.values(PROGRAMS)){
+  const [iconType,summary,phases,equipment,minimum]=catalog[p.id];
+  Object.assign(p,{iconType,summary,phases,equipment,minimum});
+}
+
+
 
 const STORAGE_KEY = "mountain-beast-v1";
 const DEFAULT_START = dateKey(today());
-const APP_VERSION = "2.0.0";
+const APP_VERSION = "2.1.0";
 const APP_UPDATED = "December 28, 2026";
 const SESSION_TYPES = [
   "Zone 2 Walk", "VO₂ Intervals", "Tempo/Incline", "Hill Repeats",
   "Long Walk/Hike/Ruck", "Strength A", "Strength B", "Recovery Walk",
-  "Mobility", "Benchmark", "Rest"
+  "Mobility", "Benchmark", runType, conditioningType, "Rest"
 ];
 
 const ICON_REGISTRY = {
@@ -307,7 +436,7 @@ function getIcon(key, className = "exercise-icon") {
   return `<svg class="${className}" viewBox="0 0 52 52" aria-hidden="true" focusable="false">${paths}</svg>`;
 }
 function sessionIcon(type, className = "") {
-  const key = type === "Zone 2 Walk" ? "walk"
+  const key = type===runType ? "walk" : type===conditioningType ? "interval" : type === "Zone 2 Walk" ? "walk"
     : type === "VO₂ Intervals" ? "interval"
       : ["Tempo/Incline", "Hill Repeats"].includes(type) ? "hill"
         : ["Strength A", "Strength B"].includes(type) ? "strength"
@@ -334,6 +463,8 @@ const EXERCISES = [
 ];
 
 const SESSION_CUES = {
+  [runType]:"Keep the jog conversational. Walk if you need a longer recovery.",
+  [conditioningType]:"Make the last repeat as smooth as the first. Slow down between efforts.",
   "Zone 2 Walk":           "Full-sentence pace. Nose breathing. If you're working hard, slow down.",
   "Strength A":            "Leave 2–3 reps in reserve. Today builds the base — quality beats weight.",
   "Strength B":            "Control the bottom of each movement. No bouncing, no rushing.",
@@ -537,6 +668,7 @@ function adjustmentForWeek(week) {
 function applyPlanAdjustment(plan, week, day) {
   const adjustment = adjustmentForWeek(week);
   if (!adjustment || adjustment.day !== day || adjustment.type !== plan.type) return plan;
+  if (adjustment.variable==="lighter")return {...lighten(plan),adaptiveNote:adjustment.label,baselineMinutes:plan.minutes,alreadyLighter:true};
   const next = { ...plan, adaptiveNote: adjustment.label, baselineMinutes: plan.minutes };
   if (adjustment.variable === "duration") next.minutes = Math.max(10, plan.minutes + adjustment.amount);
   if (adjustment.variable === "rounds") {
@@ -729,11 +861,12 @@ function adjustedPlan(plan, color) {
   if (plan.type==="Rest" || (color !== "yellow" && color !== "red")) return plan;
   if (color === "red") {
     return {
-      ...plan, originalMinutes: plan.minutes, title: "Rest day", type: "Rest", minutes: 0, effort: "Rest",
+      week:plan.week, day:plan.day, weekData:plan.weekData, structured:plan.structured, originalMinutes: plan.minutes, title: "Rest day", type: "Rest", minutes: 0, effort: "Rest",
       warmup: [], main: ["Take today off. Recheck how you feel before your next session."],
       cooldown: [], adaptation: "Red day. Training is paused."
     };
   }
+  if(plan.structured)return plan.alreadyLighter?plan:lighten(plan);
   const factor = .65;
   const lighter = {
     ...plan,
@@ -770,7 +903,7 @@ function workoutDetails(plan) {
   ].filter(([, items]) => items?.length).map(([title, items]) =>
     `<section class="workout-section"><h3>${title}</h3>${list(items)}</section>`).join("") +
     `<div class="session-callouts"><div><span>Effort target</span><strong>${plan.effort}</strong></div><div><span>Planned time</span><strong>${plan.minutes} min</strong></div></div>
-    <div class="victory"><span>Victory condition</span><strong>${plan.victory || plan.weekData.victory}</strong></div>`;
+    <div class="victory"><span>Victory condition</span><strong>${plan.type==="Rest"?"Take the day off.":plan.victory || plan.weekData.victory}</strong></div>`;
 }
 
 function sessionsForWeek(week) {
@@ -893,6 +1026,7 @@ function buildWeeklyReview(sourceWeek = currentWeek()) {
   const strength = strengthSignal(last14);
   const targetWeek = sourceWeek + 1;
   const phaseReview = sourceWeek % 4 === 0;
+  if(activeProgram().weeks[0].days[0].structured)return programReview(sourceWeek,stats,painFlags.length||breathingFlags.length,loadRising);
   const bodyTrend = weightTrend();
   let meaning = stats.completion >= 80 ? "Consistency is building without needing a dramatic jump."
     : stats.completion >= 50 ? "The week is moving forward. Repeating quality work matters more than forcing progression."
@@ -980,6 +1114,12 @@ function nextBestMove() {
   if (readiness.color === "red") return { tone: "red", message: "Recover today. Take a rest day.", why: "Red readiness removes progression and hard work." };
   if (readiness.color === "yellow") return { tone: "yellow", message: "Use the Yellow version. Keep the same easy effort and do less.", why: "Today’s readiness check is the only daily adjustment." };
   if (safety) return { tone: "yellow", message: "Hold progression. Pain or breathing notes appeared recently.", why: "The written workout stays intact; use Yellow or Red if those signals are present today." };
+  if (raw.structured) {
+    const p=activeProgram(), w=p.weeks[currentWeek()-1];
+    if (skipped>=2)return {tone:"neutral",message:p.minimum,why:"Resume with manageable sessions. Leave missed workouts in the past."};
+    if (loadRising)return {tone:"yellow",message:"Keep the effort easy and consider the shorter option.",why:"Your recent training load increased by more than 25%."};
+    return {tone:"neutral",message:w.victory,why:p.summary};
+  }
   if (skipped >= 2) return { tone: "neutral", message: "Protect the streak: aim for the 20-minute minimum version.", why: "Recent missed sessions suggest that a smaller win may be more useful than extra load." };
   if (loadRising) return { tone: "neutral", message: "Do the plan today, but add nothing extra.", why: "Your recent training load rose more than usual, so the engine needs time to absorb it." };
   if (raw.type.startsWith("Strength") && strengthSignal(recent) === "increase") {
@@ -1046,7 +1186,7 @@ function badgeIcon(kind) {
 }
 function badgeMarkup(week, earned, featured = false) {
   const name = activeProgram().badges[week - 1];
-  const [kind, description] = BADGE_META[week - 1];
+  const [kind, description] = badgeInfo(week);
   const progress = badgeProgress(week);
   const current = week === currentWeek() && !earned;
   return `<button type="button" class="badge ${earned ? "earned" : current ? "in-progress" : "locked"} ${featured ? "featured" : ""}" data-badge-week="${week}" ${featured ? 'tabindex="-1"' : ""} aria-label="Week ${week}: ${name}. ${earned ? "Unlocked" : current ? "In progress" : "Locked"}">
@@ -1085,6 +1225,12 @@ function readinessScore() {
     tracking: { label: "Weekly tracking", max: 10, points: checkin && currentWeek(atNoon(checkin.date)) === week ? 10 : 0 },
     safety: { label: "Pain management", max: 5, points: avgPain == null ? 0 : Math.max(0, Math.round(5 - avgPain * .7)) }
   };
+  const focus=focusStats(week);
+  if(focus){
+    delete components.mountain;
+    delete components.quality;
+    components.focus={label:focus.label+" days",max:30,points:Math.round(30*Math.min(1,focus.count/focus.goal))};
+  }
   const total = Object.values(components).reduce((sum, item) => sum + item.points, 0);
   const title = total >= 90 ? "Goal Ready" : total >= 75 ? "Performance Ready" : total >= 60 ? "Engine Building" : total >= 45 ? "Capacity Growing" : total >= 25 ? "Consistency Building" : "Foundation Builder";
   const programLogs = completedSessions(state.sessions.filter(session => session.programId === state.selectedProgram && !outsideBlock(atNoon(session.date))));
@@ -1154,7 +1300,7 @@ function renderToday() {
     : completed ? "Session complete. Nice work." : "";
   renderCompletionRecap(matching, raw, plan, readiness);
   const intervalBtn = document.querySelector("#intervalTimerButton");
-  intervalBtn.hidden = plan.type !== "VO₂ Intervals";
+  intervalBtn.hidden = plan.type !== "VO₂ Intervals" && !plan.n;
   if (intervalBtn.hidden && intervalBtn.classList.contains("active")) {
     intervalBtn.classList.remove("active");
     document.querySelector(".timer-kind-btn[data-timer-kind='main']")?.classList.add("active");
@@ -1259,6 +1405,11 @@ function dynamicFields(type) {
     <label class="field"><span>Talk-test rating</span><select name="talkTest"><option>Full sentences</option><option>Short sentences</option><option>Short phrases only</option><option>Too hard for Zone 2</option></select></label>
     <label class="field"><span>Route / incline</span><input name="route" placeholder="Outdoor loop, 5% treadmill..." /></label>
     <label class="field"><span>Effort (1–10)</span><input type="number" name="effort" min="1" max="10" required /></label></div>`;
+  if(type===runType||type===conditioningType)return dynamicFields("VO₂ Intervals")
+     .replace(sessionLogHeader("VO₂ Intervals"),sessionLogHeader(type))
+     .replace("Hard interval length",type===runType?"Jog length":"Work interval length")
+     .replace("Recovery length",type===runType?"Walk length":"Recovery length")
+     .replace('<div class="form-grid">',`<div class="form-grid"><label class="field"><span>Distance (miles)</span><input type="number" name="distance" min="0" step="0.01"></label><label class="field"><span>${type===runType?"Route":"Machine or activity"}</span><input name="route"></label>`);
   if (type === "VO₂ Intervals") return `
     ${sessionLogHeader(type)}
     <div class="form-grid"><label class="field"><span>Total duration (minutes)</span><input type="number" name="minutes" min="1" max="300" required /></label>
@@ -1285,7 +1436,7 @@ function dynamicFields(type) {
       <label class="field"><span>Session effort (1–10)</span><input type="number" name="effort" min="1" max="10" required /></label></div>
       <div class="strength-log">${movements.map((movement, index) => `<div class="strength-block"><div class="strength-line"><strong>${movement.split("—")[0].trim()}</strong>
         <label class="field"><span>Sets</span><input type="number" name="sets${index}" min="0" /></label>
-        <label class="field"><span>Reps</span><input type="number" name="reps${index}" min="0" /></label>
+        <label class="field"><span>${type==="Strength A" && index===4?"Seconds":"Reps"}</span><input type="number" name="reps${index}" min="0" /></label>
         <label class="field"><span>Weight</span><input type="number" name="weight${index}" min="0" step="0.5" /></label>
         <label class="field"><span>RPE</span><input type="number" name="rpe${index}" min="1" max="10" /></label></div>
         <div class="strength-helper-slot">${exerciseMatches(movement).map(exercise => exerciseHelperMarkup(exercise, true)).join("")}</div></div>`).join("")}</div>`;
@@ -1368,6 +1519,7 @@ function plannedSessionDraft(date = dateKey(activeDate())) {
     dayNumber: rawInfo.dayNumber,
     source: "planned",
     status: planned.status || "planned",
+    ...(plan.n && !planned.id ? {rounds:plan.n,hardSeconds:plan.work,recoverySeconds:plan.rest} : {}),
     type: planned.sessionType || planned.type || plan.type,
     sessionType: planned.sessionType || planned.type || plan.type,
     plannedType: rawInfo.plan.type,
@@ -1543,6 +1695,7 @@ function renderProgress() {
     return `<div class="weekly-column"><div class="weekly-bar"><i style="height:${height}%"></i></div><strong>W${index + 1}</strong><small>${stats.cardio}m · ${stats.completion}%</small></div>`;
   }).join("");
   plotTrend();
+  renderFocus();
   renderSystemRings();
   renderWeek1Comparison();
   renderWeeklySummary();
@@ -1616,14 +1769,29 @@ const COACH_SECTIONS = [
 ];
 function renderCoach() {
   showCoach();
-  document.querySelector("#coachContent").innerHTML = COACH_SECTIONS.map(([title, body], index) =>
+  const p=activeProgram();
+  const guide=COACH_SECTIONS.map(([title,body])=>{
+    if(title==="Purpose")body=p.summary+" "+p.weeks[currentWeek()-1].victory;
+    if(title==="Minimum Viable Week")body=p.minimum;
+    if(title==="Heart Rate Guide")body="Use the talk test for easy work. Slow down if you cannot speak comfortably. Use heart rate targets only if they are appropriate for you.";
+    if(title==="Green / Yellow / Red")body="Green follows the plan. Yellow shortens or simplifies the session. Red pauses training for a rest day.";
+    if(title==="Workout Instructions")body=p.phases.map((x,i)=>`Weeks ${4*i+1}–${4*i+4} · ${x}`).join("<br>")+"<br><br>"+p.equipment;
+    if(title==="Strength Plan"&&p.weeks[0].days[0].structured)body=p.weeks[currentWeek()-1].days.filter(x=>x.sets).map(day=>"<strong>"+day.title+"</strong><br>"+day.main.join("<br>")).join("<br><br>")||"This week has no scheduled lifting sessions.";
+    if(title==="How adjustments work" && p.weeks[0].days[0].structured)body=buildWeeklyReview().details;
+    return [title,body];
+  });
+  document.querySelector("#coachContent").innerHTML = guide.map(([title, body], index) =>
     `<details class="coach-card" ${index === 0 ? "open" : ""}><summary>${title}<span>+</span></summary><div>${body}</div></details>`).join("");
 }
 
 function renderProgramSelectors() {
+  const p=activeProgram();
+  el("blockSummary").textContent=p.summary;
+  el("blockFacts").textContent=programFacts(p);
+  document.querySelectorAll("#phaseTabs button small").forEach((node,i)=>node.textContent=p.phases[i]);
   const options = [
     ...Object.values(PROGRAMS).map(p => `<option value="${p.id}">${p.name}</option>`),
-    ...FUTURE_PROGRAMS.map(name => `<option disabled>${name} · coming later</option>`)
+
   ].join("");
   ["#programSelector", "#settingsProgramSelector"].forEach(selector => {
     const select = document.querySelector(selector);
@@ -1775,7 +1943,7 @@ function showReward(badgeWeek = null) {
   if (badgeWeek) {
     document.querySelector("#rewardEyebrow").textContent = `Week ${badgeWeek} patch unlocked`;
     document.querySelector("#rewardTitle").textContent = activeProgram().badges[badgeWeek - 1];
-    document.querySelector("#rewardMessage").textContent = BADGE_META[badgeWeek - 1][1];
+    document.querySelector("#rewardMessage").textContent = badgeInfo(badgeWeek)[1];
     art.innerHTML = badgeMarkup(badgeWeek, true, true);
   } else {
     const readiness = currentReadiness().color || "green";
@@ -1813,7 +1981,7 @@ function showBadgeDetails(week) {
   if (!overlay) return;
   const earned = badgeEarned(week);
   const current = week === currentWeek() && !earned;
-  const [kind, description] = BADGE_META[week - 1];
+  const [kind, description] = badgeInfo(week);
   const progress = badgeProgress(week);
   const unlockDate = badgeUnlockDate(week);
   document.querySelector("#badgeDetailArt").innerHTML = badgeMarkup(week, earned, true);
@@ -1874,7 +2042,8 @@ function renderPwaStatus() {
 }
 function sessionsCsv() {
   const headers = [
-    "id", "date", "programId", "weekNumber", "dayNumber", "source", "status", "sessionType",
+    "id", "date", "programId", "weekNumber", "dayNumber", "source", "status", "sessionType", "rounds","hardSeconds","recoverySeconds","route",
+    ...Array.from({length:5},(_,i)=>["sets"+i,"reps"+i,"weight"+i,"rpe"+i]).flat(),
     "duration", "distance", "averageHR", "maxHR", "effort", "pain", "breathing", "energy",
     "confidence", "elevation", "packWeight", "terrain", "notes", "createdAt", "updatedAt"
   ];
@@ -1949,6 +2118,7 @@ function firstMinutes(items, fallback) {
   return match ? Number(match[1]) : fallback;
 }
 function intervalPhases(plan) {
+  if(plan.n)return {phases:plan.steps,rounds:plan.n};
   const text = (plan.main || []).join(" ");
   const rounds = Number(text.match(/(\d+)\s*round/i)?.[1] || 5);
   const hardMatch = text.match(/(\d+)\s*(min|sec)[^+]*hard/i);
@@ -1981,7 +2151,7 @@ function renderTimer() {
   document.querySelector("#timerPause").disabled = !phase;
   const panel = document.querySelector("#timerPanel");
   panel.classList.toggle("hard-phase", timerState.running && phase?.label === "Hard interval");
-  panel.classList.toggle("easy-phase", timerState.running && phase?.label === "Easy recovery");
+  panel.classList.toggle("easy-phase", timerState.running && (phase?.label === "Easy recovery" || (phase?.round && !phase.work && phase.label!=="Hard interval")));
   const finish = document.querySelector("#timerFinish");
   if (finish) finish.hidden = !!phase;
   renderFieldBrief();
@@ -2007,7 +2177,7 @@ function renderFieldBrief() {
   if (pauseBtn) pauseBtn.disabled = !phase;
   if (pauseBtn) pauseBtn.textContent = timerState.running ? "Pause" : "Resume";
   brief.classList.toggle("field-hard", timerState.running && phase?.label === "Hard interval");
-  brief.classList.toggle("field-easy", timerState.running && phase?.label === "Easy recovery");
+  brief.classList.toggle("field-easy", timerState.running && (phase?.label === "Easy recovery" || (phase?.round && !phase.work && phase.label!=="Hard interval")));
 }
 function openFieldBrief() {
   const brief = document.querySelector("#fieldBrief");
@@ -2017,7 +2187,10 @@ function openFieldBrief() {
   const readiness = currentReadiness();
   document.querySelector("#fieldBriefWeek").textContent = `Week ${currentWeek()} of 12`;
   document.querySelector("#fieldBriefTitle").textContent = plan.title || raw.type;
-  document.querySelector("#fieldBriefCue").textContent = SESSION_CUES[raw.type] || "Stay focused. Move with purpose.";
+  const cue=el("fieldBriefCue");
+  const instructions=plan.structured && [hikeType,"Benchmark"].includes(plan.type);
+  cue.textContent=plan.movements?.join("\n") || (instructions && plan.main[0]) || SESSION_CUES[plan.type] || "Stay focused. Move with purpose.";
+  cue.previousElementSibling.textContent=plan.movements?"Working sets":"Key cue";
   const dot = document.querySelector("#fieldBriefDot");
   if (dot) { dot.className = "field-brief-readiness-dot"; if (readiness.color) dot.classList.add(readiness.color); }
   brief.hidden = false;
@@ -2095,7 +2268,9 @@ function startTimer(kind) {
   if (!plan.minutes || outsideBlock()) return;
   let phases;
   let totalRounds = 1;
-  if (kind === "guided") {
+  if (kind==="main" && plan.steps) {
+    phases=plan.steps;totalRounds=plan.n||1;
+  } else if (kind === "guided") {
     const guided = guidedPhases(plan);
     phases = guided.phases;
     totalRounds = guided.rounds;
@@ -2229,6 +2404,8 @@ function sessionTemplateFor(type, date=today()) {
     if (found) return { ...found, week: weekNum, day: 0, weekData };
   }
   // Sensible fallbacks for types not in the program
+  if(type==="Mobility")return {...movementDay(),week:weekNum,day:0,weekData,structured:true};
+  if(type===runType||type===conditioningType)return {...timedReps(type,type,4,60,120),week:weekNum,day:0,weekData,structured:true};
   const fallback = {
     "Zone 2 Walk":          { minutes: 30, effort: "4/10", warmup: [],                main: ["Comfortable outdoor walk; full-sentence pace"], cooldown: ["2–5 min easy"] },
     "Recovery Walk":        { minutes: 25, effort: "2–3/10", warmup: [],              main: ["Very easy walk, 20–30 min"], cooldown: ["Light mobility"] },
@@ -2376,7 +2553,7 @@ function setupMainSwipe() {
   });
 }
 
-// TrainFor 2.0 • daily workout, program lifecycle and private progress
+// TrainFor 2.1 • daily workout, program lifecycle and private progress
 function el(id){return document.getElementById(id)}
 function shiftDay(key,n){const d=atNoon(key); d.setDate(d.getDate()+n);return dateKey(d)}
 function prettyDay(key){return atNoon(key).toLocaleDateString("en-US",{month:"short",day:"numeric"})}
@@ -2387,6 +2564,7 @@ function swapFor(date){
 }
 function effectivePlan(d=today()){
   const swap=swapFor(dateKey(d)), base=planFor(d);
+  if(swap===base.type)return base;
   return swap ? {...sessionTemplateFor(swap,d),day:base.day} : base;
 }
 function beginBlock(key){
@@ -2422,7 +2600,7 @@ function renderSummit(plan, log){
   el("seeWorkout").textContent=outside?"Progress":"Details";
   el("readinessCheck").hidden=el("todayWorkoutCard").hidden=outside;
   el("timerTools").hidden=paused || !!timerState.kind;
-  el("minimumTodayButton").hidden=paused||done;
+  el("minimumTodayButton").hidden=paused||done||plan.minutes<=20||plan.structured;
   el("reduceTodayButton").hidden=paused||done;
   el("skipTodayButton").hidden=!!log;
   el("swapSessionBtn").hidden=done || !!timerState.kind || currentReadiness().color==="red";
@@ -2463,11 +2641,15 @@ function matchesSearch(log){
   return [log.type,log.status,log.date,log.notes,log.route,log.terrain].join(" ").toLowerCase().includes(q)
 }
 function guidedPhases(plan){
+  if(!plan.minutes||plan.type==="Rest")return {phases:[],rounds:0};
   const warm=firstMinutes(plan.warmup,0)*60,cool=firstMinutes(plan.cooldown,0)*60;
   const phases=[];
   if(warm) phases.push({label:"Warm-up",seconds:warm});
   let rounds=1;
-  if(plan.type==="VO₂ Intervals"){
+  if(plan.steps){
+    phases.push(...plan.steps);
+    rounds=plan.n||1;
+  }else if(plan.type==="VO₂ Intervals"){
     const parsed=intervalPhases(plan);rounds=parsed.rounds;phases.push(...parsed.phases);
   }else{
     phases.push({label:plan.title,seconds:Math.max(60,plan.minutes*60-warm-cool)});
@@ -2479,13 +2661,13 @@ function reviewTimer(){
   reconcileTimer();
   const {phaseIndex:i,phases:p,remaining:r}=timerState;
   const elapsed=p.slice(0,i).reduce((s,x)=>s+x.seconds,0)+(p[i]?p[i].seconds-r:0);
-  const hard=p.filter(x=>x.label==="Hard interval"),easy=p.find(x=>x.label==="Easy recovery");
-  const finished=p.slice(0,i).filter(x=>x.label==="Hard interval").length;
+  const hard=p.filter(x=>x.work||x.label==="Hard interval"),easy=p.find(x=>x.label==="Easy recovery"||x.round&&!x.work&&x.label!=="Hard interval");
+  const finished=p.slice(0,i).filter(x=>x.work||x.label==="Hard interval").length;
   stopTimer(true,true);
   switchTab("log");
   const draft=plannedSessionDraft();
   draft.minutes=draft.duration=elapsed>=30?Math.round(elapsed/60):"";
-  if(hard.length) Object.assign(draft,{rounds:finished,hardSeconds:hard[0].seconds,recoverySeconds:easy.seconds});
+  if(hard.length && easy) Object.assign(draft,{rounds:finished,hardSeconds:hard[0].seconds,recoverySeconds:easy.seconds});
   fillSessionForm(draft);
   el("sessionForm").dataset.dirty="yes";
   el("sessionEditStatus").textContent="Review elapsed time";
@@ -2598,7 +2780,125 @@ async function readAppleExport(file,progress){
   return {fileName:file.name,importedAt:new Date().toISOString(),counts,latest,workoutCount,latestWorkout,history};
 }
 
+function programFacts(p){
+  const volumes=p.weeks.map(w=>w.days.reduce((n,d)=>n+d.minutes,0));
+  const count=p.weeks[0].days.filter(d=>d.type!=="Rest").length;
+  const min=Math.min(...volumes),max=Math.max(...volumes);
+  return `${count} days/week · ${min}–${max} min/week`;
+}
+function badgeInfo(week){
+  const p=activeProgram();
+  return p.id==="vo2-rebuild"?BADGE_META[week-1]:[week===12?"flag":week%4===0?"moon":BADGE_META[week-1][0],p.weeks[week-1].victory];
+}
+function focusStats(week){
+  const p=activeProgram();
+  const kinds={
+    "5k-builder":[[runType,"Benchmark"],"Run / walk"],
+    "strength-base":[["Strength A","Strength B"],"Strength"],
+    "ruck-builder":[[hikeType],"Trail"],
+    "health-longevity":[["Zone 2 Walk","Recovery Walk"],"Walking"],
+    "conditioning":[[conditioningType],"Intervals"],
+    "maintenance":[["Strength A","Strength B"],"Strength"]
+  }[p.id];
+  if(!kinds)return null;
+  const matches=d=>kinds[0].includes(d.type);
+  const days=p.weeks[week-1].days.filter(matches);
+  const logs=completedSessions(sessionsForWeek(week)).filter(matches);
+  return {label:kinds[1],goal:days.length,count:new Set(logs.map(x=>x.date)).size,
+    minutes:logs.reduce((t,d)=>t+d.minutes,0),logs};
+}
+function programReview(week,stats,flags,rising){
+  const p=activeProgram(),targetWeek=week+1,focus=focusStats(week);
+  const enough=stats.uniqueDates>=Math.min(3,stats.plannedSessions);
+  const easy=week%4===3;
+  const next=p.weeks[week];
+  const hardFinish=stats.logs.some(l=>l.effort>=9||/^(No|Stopped)/.test(l.controlledFinish||""));
+  let suggestion=null;
+  let suggestionText=p.weeks[week-1].victory;
+  if(outsideBlock()||!next)suggestionText="Review your training history before choosing your next block.";
+  else if(flags||currentReadiness().color==="red")suggestionText="Pause progression. Rest if symptoms persist and seek advice before resuming.";
+  else if(!enough)suggestionText="Log three training days to review next week. "+p.minimum;
+  else if(hardFinish||rising||currentReadiness().color==="yellow"){
+    const preferred=next.days.findIndex(d=>d.type===p.iconType);
+    const day=preferred>=0?preferred:next.days.findIndex(d=>d.type!=="Rest");
+    const base=next.days[day];
+    if(base){
+      const lighter=lighten(base);
+      suggestion={targetWeek,day,type:base.type,variable:"lighter",amount:0,label:"Lighter "+base.title.toLowerCase(),reason:"High effort, increased load or reduced readiness."};
+      suggestionText=`Try a lighter ${base.title.toLowerCase()} on day ${day+1} of week ${targetWeek} (${lighter.minutes} min). Leave the other sessions unchanged.`;
+    }
+  }else if(easy&&p.id!=="ruck-builder")suggestionText="Keep the lighter week as planned. Use the extra time for recovery.";
+  else if(focus.count<focus.goal)suggestionText=p.minimum;
+  else suggestionText=next.victory;
+  return {id:p.id+"-week-"+week,sourceWeek:week,targetWeek,enough,phaseReview:week%4===0,
+    what:`${stats.uniqueDates} training days. ${focus.label} days completed this week, ${focus.count} of ${focus.goal}.`,
+    meaning:flags?"Pain or breathing concerns take priority.":`${focus.minutes} minutes of ${focus.label.toLowerCase()} work this week. ${p.weeks[week-1].victory}`,
+    suggestion,suggestionText,details:"This review compares your training days with the active schedule. High effort, recent load and readiness can prompt a lighter session. Applying a suggestion changes only one session next week."};
+}
+function renderFocus(){
+  const focus=focusStats(currentWeek()), box=el("programProgress");
+  box.hidden=!focus;
+  if(!focus)return;
+  const p=activeProgram(),logs=focus.logs;
+  const total=k=>logs.reduce((t,l)=>t+(+l[k]||0),0);
+  const peak=k=>Math.max(0,...logs.map(l=>+l[k]||0));
+  const miles=total("distance");
+  const sets=logs.reduce((n,l)=>n+Object.entries(l).filter(([k])=>/^sets\d+$/.test(k)).reduce((t,[,x])=>t+(+x||0),0),0);
+  const extra={
+    "5k-builder":["Distance",miles?miles.toFixed(2)+" mi":"—"],
+    "strength-base":["Sets logged",sets||"—"],
+    "ruck-builder":["Pack weight",peak("packWeight")?peak("packWeight")+" lb":logs.length?"No load logged":"—"],
+    "health-longevity":["Strength days",new Set(weeklyStats().logs.filter(l=>l.type.startsWith("Strength")).map(l=>l.date)).size+" / 2"],
+    "conditioning":["Rounds logged",total("rounds")||"—"],
+    "maintenance":["Cardio time",weeklyStats().cardio+" min"]
+  }[p.id];
+  box.innerHTML=`<p class="eyebrow">${p.shortName} · Week ${currentWeek()}</p><h2>${focus.label} progress</h2>
+    <div class="focus-facts">${[["Days",focus.count+" / "+focus.goal],["Minutes",focus.minutes],extra].map(([label,value])=>`<div><span>${label}</span><b>${value}</b></div>`).join("")}</div>`;
+}
+function drawLibrary(selected,week=1){
+  const box=el("programBook"),p=PROGRAMS[selected];
+  box.dataset.selected=selected;
+  if(!p){
+    el("bookTitle").textContent="Explore programs";
+    el("bookContent").innerHTML=`<p class="bookHelp">Preview a 12-week plan before you switch. Your previous logs stay saved.</p><div class="shelves">`+
+      Object.values(PROGRAMS).map(x=>`<button class="bookEntry" data-preview="${x.id}">${sessionIcon(x.iconType)}
+        <span><b>${x.shortName}</b><small>${programFacts(x)}</small></span><em class="${state.selectedProgram===x.id?"activeTag":""}">${state.selectedProgram===x.id?"Active":"›"}</em></button>`).join("")+"</div>";
+  }else{
+    const active=p.id===state.selectedProgram,started=state.programStarts[p.id],w=p.weeks[week-1];
+    el("bookTitle").textContent=p.shortName;
+    el("bookContent").innerHTML=`<button class="catalogBack" data-overview>← All programs</button>
+      <div class="program-banner"><p>${programFacts(p)}</p><h3>${p.summary}</h3></div>
+      <p class="bookHelp"><strong>Equipment</strong> · ${p.equipment}</p>
+      <div class="bookWeek"><label for="previewWeek">Preview week</label><select id="previewWeek">${p.weeks.map((x,i)=>`<option value="${i+1}" ${i+1===week?"selected":""}>${i+1} · ${p.phases[x.phase-1]}</option>`).join("")}</select></div>
+      <div class="previewDays">${w.days.map((day,i)=>`<details><summary><small>Day ${i+1}</small><b>${day.title}</b><span>${day.minutes?day.minutes+"m":"Off"}</span></summary>${workoutDetails({...day,weekData:w})}</details>`).join("")}</div>
+      <p class="bookHelp">${started?"Block started "+prettyDay(started)+". Switching back keeps the original calendar.":"Start today or edit the date in Settings."}</p>
+      <button id="chooseProgram" class="primary-button">${active?"View active plan":started?"Return to program":"Start program"}</button>`;
+    el("previewWeek").onchange=e=>drawLibrary(selected,+e.target.value);
+  }
+  box.scrollTop=0;
+}
+function bindLibrary(){
+  const book=el("programBook");
+  el("openLibrary").onclick=()=>{drawLibrary("");book.showModal()};
+  el("closeLibrary").onclick=()=>book.close();
+  book.addEventListener("click",e=>{
+    const preview=e.target.closest("[data-preview]");
+    if(preview)drawLibrary(preview.dataset.preview);
+    if(e.target.closest("[data-overview]"))drawLibrary("");
+    if(e.target.closest("#chooseProgram")){
+      const key=book.dataset.selected;
+      book.close();
+      if(key!==state.selectedProgram){
+        el("programSelector").value=key;
+        el("programSelector").dispatchEvent(new Event("change"));
+      }
+      if(key===state.selectedProgram)switchTab("plan");
+    }
+  });
+}
+
 function bindFeatures(){
+  bindLibrary();
   document.querySelector(".brand").onclick=e=>{e.preventDefault();switchTab("today")};
   el("newBlock").onclick=newBlock;
   el("cancelProfile").onclick=()=>el("onboarding").hidden=true;
@@ -2789,7 +3089,9 @@ document.querySelector("#swapSessionBtn")?.addEventListener("click", () => {
   // Close the options details
   document.querySelector("#todayOptions")?.removeAttribute("open");
   // Populate chips
-  const allTypes = Object.keys(SESSION_CUES).filter(t => t !== "Rest");
+  const weeks=activeProgram().weeks;
+  const choices=weeks[0].days[0].structured?[weeks[currentWeek()-1]]:weeks;
+  const allTypes = SESSION_TYPES.filter(t=>t!=="Rest" && (choices.some(w=>w.days.some(d=>d.type===t))||["Zone 2 Walk","Recovery Walk","Mobility"].includes(t)));
   const currentSwap = activeTodaySwap();
   document.querySelector("#sessionTypeChips").innerHTML = allTypes.map(type =>
     `<button class="session-type-chip${currentSwap === type ? " selected" : ""}" data-type="${type}">${type}</button>`
@@ -3017,6 +3319,11 @@ document.querySelectorAll("#phaseTabs button").forEach(button => button.addEvent
 function changeProgram(value) {
   if (!PROGRAMS[value]) return;
   if (state.selectedProgram===value) return;
+  if ((timerState.kind||el("sessionForm").dataset.dirty) && !confirm("Switch programs? This closes the current timer and discards unsaved session edits. Your saved logs stay.")){
+    renderProgramSelectors();
+    return;
+  }
+  el("searchHistory").value="";
   stopTimer(true,true);
   state.selectedProgram = value;
   state.programStarts[value] ??= dateKey(today());

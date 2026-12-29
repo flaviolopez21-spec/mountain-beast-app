@@ -128,4 +128,88 @@ with sync_playwright() as pw:
  tab("coach");click("#weeklyJump")
  check('el("progress").classList.contains("active")')
  assert not errors,errors
+ # Start the program library tests with an empty local profile.
+ e('localStorage.removeItem(STORAGE_KEY)')
+ p.reload()
+ programs=['5k-builder','strength-base','ruck-builder','health-longevity','conditioning','maintenance']
+ assert e('Object.keys(PROGRAMS).slice(2)')==programs
+ check('Object.keys(PROGRAMS).length===8 && !document.querySelector("#programSelector option:disabled")')
+ invalid=e('''()=>{
+   const failures=[];
+   for (const program of Object.values(PROGRAMS).slice(2)){
+     program.weeks.forEach((week,w)=>{
+       if(!week.days.some(d=>d.type==="Rest")||week.days.reduce((t,d)=>t+d.minutes,0)!==parseInt(week.target)) failures.push([program.id,w,"totals"]);
+       week.days.forEach((day,i)=>{
+         for (const color of ["green","yellow","red"]){
+           const plan=adjustedPlan({...day,weekData:week},color);
+           const {phases,rounds}=guidedPhases(plan);
+           if (!plan.structured || !plan.main.length || !plan.title || !plan.effort ||
+               phases.some(p=>!(p.seconds>0)) || phases.reduce((n,p)=>n+p.seconds,0)!==plan.minutes*60 ||
+               (plan.n && (rounds!==plan.n || phases.filter(p=>p.work).length!==rounds)) ||
+               ((color==="red" || day.type==="Rest") && (plan.type!=="Rest" || phases.length || plan.minutes)) ||
+               (color==="yellow" && day.minutes>0 && plan.minutes>=day.minutes))
+             failures.push([program.id,w+1,i+1,color,plan.minutes,phases.length]);
+         }
+       });
+     });
+   }
+   return failures;
+ }''')
+ assert not invalid,invalid[:10]
+ print('PASS all 504 days across three readiness states, including exact timer lengths')
+ check('PROGRAMS["5k-builder"].weeks[11].days[5].type==="Benchmark"')
+ check('PROGRAMS["strength-base"].weeks[9].days[0].movements[0].includes("5×5")')
+ check('PROGRAMS["ruck-builder"].weeks.every((w,i)=>w.days[5].packLimit===(i<4?0:i<8?5:7.5))')
+ check('PROGRAMS.maintenance.weeks.every(w=>w.days.filter(d=>d.type==="Rest").length===3)')
+ for key,days,goal in zip(programs,[4,4,4,6,4,4],[3,2,1,4,2,2]):
+  tab('plan')
+  previous=e('state.selectedProgram')
+  click('#openLibrary')
+  assert p.locator('.bookEntry').count()==8
+  click('[data-preview="'+key+'"]')
+  p.select_option('#previewWeek','12')
+  click('.previewDays summary')
+  assert e('el("previewWeek").value==="12" && document.querySelectorAll(".previewDays > details").length===7 && state.selectedProgram')==previous
+  for width in (320,390):
+   p.set_viewport_size({'width':width,'height':844})
+   assert e('el("programBook").scrollWidth<=el("programBook").clientWidth+1'),key
+  click('#chooseProgram')
+  assert e('activeProgram().id')==key
+  assert e('[currentWeek(),currentDay(),weeklyStats().plannedSessions,focusStats(1).goal]')==[1,0,days,goal]
+  assert e('''()=>{
+    const stats={logs:[{effort:9}],uniqueDates:3,plannedSessions:4};
+    const {suggestion:s}=programReview(1,stats,false,false);
+    return s && s.targetWeek===2 && s.variable==="lighter" && !programReview(1,stats,true,false).suggestion && !programReview(12,stats,false,false).suggestion;
+  }'''),key
+  for name in ['progress','coach','log','today']:
+   tab(name)
+   assert e('document.documentElement.scrollWidth<=innerWidth'),(key,name)
+  assert not errors,errors
+  print('PASS preview, start, metrics, coach and weekly adjustment',key)
+  if key in ['5k-builder','conditioning']:
+   click('#goSession');click('#sessionCountdown')
+   p.wait_for_function('timerState.running')
+   check('timerState.totalRounds===effectivePlan().n')
+   e('timerState.deadline=Date.now()-65000;tickTimer()')
+   click('#fieldBriefDone')
+   check('el("sessionForm").elements.rounds.value==="1" && el("sessionForm").elements.hardSeconds.value==="60"')
+   fill('distance','0.52');fill('route','test')
+   click('#sessionSubmitButton');click('#rewardDone')
+   check('focusStats(1).count===1 && +plannedSessionFor().rounds===1 && +plannedSessionFor().distance===0.52')
+  if key=='strength-base':
+   tab('log')
+   fill('sets0',2);fill('weight0',15);fill('reps0',5)
+   click('#sessionSubmitButton');click('#rewardDone')
+   check('+plannedSessionFor().sets0===2 && +plannedSessionFor().weight0===15')
+   tab('progress')
+   check('el("programProgress").innerText.includes("Sets logged") && focusStats(1).count===1')
+ tab('plan')
+ p.select_option('#programSelector','5k-builder')
+ ctx.set_offline(True)
+ p.reload()
+ check('state.sessions.length===3 && activeProgram().id==="5k-builder" && plannedSessionFor().type===runType && focusStats(1).count===1')
+ tab('plan');click('#openLibrary');click('[data-preview="ruck-builder"]')
+ check('el("previewWeek").options.length===12 && activeProgram().id==="5k-builder"')
+ ctx.set_offline(False)
+ assert not errors,errors
  b.close()

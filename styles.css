@@ -1149,3 +1149,71 @@ main{padding-top:4px}
 #todayPurpose{margin:0 0 7px}
 #todayPurpose .swap-active-badge{margin:0}
 .session-log-header{display:none}
+
+/* Program browser */
+#plan .plan-heading h1{font-size:clamp(30px,4vw,44px);text-wrap:balance}
+#blockSummary{max-width:48ch;color:var(--muted);line-height:1.5;font-size:15px;margin:0}
+.programTools,.bookWeek{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.programTools{margin:0 0 17px;padding:12px 0;border-block:1px solid var(--line);font-size:13px}
+.programTools strong{font-weight:650}
+#openLibrary,.catalogBack{border:0;background:var(--pine);color:white;border-radius:30px;padding:12px 16px;min-height:44px;font-weight:700;font-size:13px;flex-shrink:0}
+#openLibrary span{margin-left:5px;color:var(--lime)}
+#programBook{width:min(92vw,660px);background:var(--paper);max-height:88dvh;overscroll-behavior:contain}
+#programBook::backdrop{background:#102d2875;backdrop-filter:blur(5px)}
+#programBook .dialog-heading{margin-bottom:8px}
+#bookTitle{margin:0;font-size:25px}
+#closeLibrary{height:42px;width:42px;border-radius:50%;background:white}
+.bookHelp{font-size:14px;line-height:1.45;color:var(--muted);margin:10px 0 16px}
+.shelves{display:grid;gap:8px}
+.bookEntry{display:grid;grid-template-columns:40px 1fr auto;gap:12px;align-items:center;text-align:left;color:var(--ink);padding:12px;border:1px solid var(--line);border-radius:16px;background:white}
+.bookEntry .session-icon{color:var(--pine);width:40px;height:40px;background:#edf3de;border-radius:13px;padding:5px}
+.bookEntry b,.bookEntry small{display:block}
+.bookEntry b{font-size:16px;letter-spacing:-.03em}
+.bookEntry small{font-size:12px;color:var(--muted);margin-top:4px}
+.bookEntry em{font-size:18px;font-style:normal}
+.bookEntry:first-child{margin-top:2px}
+.bookEntry:hover,.bookEntry:focus-visible{border-color:#528568;background:#f2f6eb}
+.bookEntry em.activeTag{font-size:11px;background:#e7f3c5;padding:5px 8px;border-radius:14px;font-weight:700}
+.catalogBack{padding:6px 0;background:transparent;color:var(--pine)}
+.program-banner{padding:20px;border-radius:18px;color:white;background:linear-gradient(90deg,#0e382f 0%,#103c34e8 45%,#103c3444),url("./ridge.svg") right center/cover}
+.program-banner h3{font-size:19px;line-height:1.2;letter-spacing:-.03em;margin:0;max-width:80%;text-wrap:balance}
+.program-banner p{font-size:12px;font-weight:700;color:var(--lime);margin:0 0 9px}
+.bookWeek select{padding:9px 10px;border-radius:12px;border:1px solid var(--line);background:white;font-size:16px;color:var(--ink);max-width:65%}
+.bookWeek label{font-size:13px;font-weight:700}
+.previewDays{margin:12px 0}
+.previewDays > details{border-bottom:1px solid var(--line);font-size:14px}
+.previewDays > details > summary{display:grid;align-items:center;grid-template-columns:43px 1fr auto;padding:13px 0;gap:6px}
+.previewDays > details > summary::-webkit-details-marker{display:none}
+.previewDays > details > summary small,.previewDays > details > summary span{color:var(--muted);font-size:12px}
+.previewDays > details > summary span:after{content:" ＋";color:var(--pine)}
+.previewDays > details[open]>summary span:after{content:" −"}
+.focus-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding-top:12px}
+.focus-facts div{display:grid;gap:6px;align-content:start}
+.focus-facts span{color:var(--muted);font-size:12px}
+.focus-facts b{font-size:19px;letter-spacing:-.035em}
+@media(max-width:540px){
+ #programBook{padding:17px;width:94vw}
+ .programTools{font-size:12px}
+ #openLibrary{padding:10px 12px;font-size:12px}
+ .bookEntry{grid-template-columns:34px 1fr auto;gap:7px;padding:10px}
+ .bookEntry .session-icon{width:33px;height:33px}
+ .bookEntry b{font-size:15px}.bookEntry small{font-size:11px}
+ .program-banner h3{max-width:96%;font-size:17px}
+ .focus-facts b{font-size:16px}
+}
+@media(max-width:375px){.bookEntry em.activeTag{padding:3px 4px;font-size:10px}.bookEntry small{font-size:10px}}
+
+
+#fieldBriefCue{white-space:pre-line}
+.field-brief-content{overflow-y:auto;overscroll-behavior:contain}
+#chooseProgram{width:100%}
+#bookContent{padding-bottom:2px}
+
+@media(max-height:900px){
+ #programBook .dialog-heading{margin-bottom:0}
+ .previewDays > details > summary{padding:11px 0;min-height:40px}
+ .previewDays{margin:7px 0}
+ .program-banner{padding:16px}
+ .bookHelp{margin:9px 0 11px}
+ .previewDays + .bookHelp{font-size:13px}
+}

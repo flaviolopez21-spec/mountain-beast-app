@@ -1,6 +1,6 @@
 // Versioned shell. Install atomically, then wait for the user's update action.
-const CACHE = "trainfor-v40";
-const assets = ["./","./index.html","./app.js?v=2.0.0","./styles.css?v=2.0.0","./manifest.webmanifest?v=2.0.0","./icon-192.png","./icon-512.png","./apple-touch-icon.png","./icon.svg","./ridge.svg"];
+const CACHE = "trainfor-v41";
+const assets = ["./","./index.html","./app.js?v=2.1.0","./styles.css?v=2.1.0","./manifest.webmanifest?v=2.1.0","./icon-192.png","./icon-512.png","./apple-touch-icon.png","./icon.svg","./ridge.svg"];
 const urls = new Set(assets.map(path=>new URL(path,self.registration.scope).href));
 self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll([...urls].map(u=>new Request(u,{cache:"reload"}))))));
 self.addEventListener("message",e=>{if(e.data?.type==="SKIP_WAITING")e.waitUntil(self.skipWaiting())});
