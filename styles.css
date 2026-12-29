@@ -999,3 +999,153 @@ code { padding: 2px 5px; border-radius: 5px; background: var(--sand); font-size:
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
 }
+
+/* TrainFor 2 */
+:root{--lime:#d4ed84;--muted:#53665f;--shadow:0 5px 18px #19342608;--ink:#143b32;--paper:#f6f7f0}
+body{background:var(--paper)}
+body::before,.section-heading::after,.nav-goo-layer{display:none}
+html{scroll-padding-top:88px}
+button,summary{cursor:pointer}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #61a399;outline-offset:2px}
+.topbar{background:#f6f7f0ec;border:0;box-shadow:none}
+.brand strong{font-size:24px;font-weight:850;letter-spacing:-1.3px}
+.brand-mark{background:#103b33 url("./icon.svg") center/cover;box-shadow:none;width:38px;height:38px;border-radius:12px}
+.brand-mark::after,.brand-mark span,.topbar .brand small{display:none}
+#settingsButton{border-radius:50%;background:white;line-height:1;height:40px;width:40px;border:1px solid #d7e1d9;font-size:16px;color:var(--pine)}
+#storageWarning{position:fixed;top:0;z-index:200;background:#8b3525;color:white;padding:12px;width:100%;text-align:center}
+main{padding-top:4px}
+.week-strip-wrap{margin:0 0 14px;background:none;box-shadow:none;backdrop-filter:none;border:0;position:relative;top:auto;padding:4px 0}
+.week-strip-meta{margin:0 2px 12px}
+.week-phase-label{margin:0;color:#40665c;font-size:12px}
+.week-day{gap:5px;background:transparent;border-color:transparent;padding:8px 2px 6px;border-radius:16px;color:var(--pine)}
+.week-day.today{box-shadow:none}
+.week-day.future{color:#637570}
+.day-letter{font-size:10px;opacity:.9}.day-num{font-size:16px}
+.day-dot{width:5px;height:5px}
+.day-dot.dot-done{background:#438959}.today .day-dot.dot-done{background:var(--lime)}
+#summit{border-radius:24px;isolation:isolate;position:relative;overflow:hidden;background:#123e35;color:white;display:flex;align-items:center;min-height:230px}
+.scenery{position:absolute;inset:0 0 0 auto;width:min(95%,520px);z-index:-1;background:url("./ridge.svg") center/100% 100% no-repeat}
+.summit-copy{padding:clamp(20px,4vw,38px);width:100%}
+#routeTitle,.eyebrow{font-size:10.5px;letter-spacing:1.2px;font-weight:800;text-transform:uppercase}
+#routeTitle{color:var(--lime);margin:0 0 18px}
+#routeName{max-width:69%;font-size:clamp(32px,5vw,55px);line-height:1.02;letter-spacing:-.05em;text-wrap:balance}
+#routeStats{margin:10px 0 25px;font-size:14px;font-weight:550;color:#eef5e9;max-width:70%;text-shadow:0 1px 3px #133d35}
+.summit-buttons{display:flex;align-items:center;gap:9px}
+.summit-buttons button{padding:0 18px;border-radius:99px;min-height:44px;font-size:14px;font-weight:750;border:none}
+#goSession{background:var(--lime);color:#123d32}
+#goSession:before{content:"";display:inline-block;border:5px solid transparent;border-left:8px solid currentColor;margin-right:3px}
+#seeWorkout{color:white;background:#173d339c;border:1px solid #ffffff6b;backdrop-filter:blur(6px)}
+#weeklyMeter{padding:19px 5px 21px}
+#weeklyMeter div,.range,.measurement{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#weeklyMeter div{font-size:13px}
+#weeklyMeter span{color:var(--muted);margin-right:auto}
+#weeklyMeter progress{display:block;appearance:none;width:100%;margin-top:10px;height:6px;border:0;border-radius:9px;overflow:hidden;background:#dce5d9}
+#weeklyMeter progress::-webkit-progress-bar{background:#dce5d9}
+#weeklyMeter progress::-webkit-progress-value{background:#38805d;border-radius:9px}
+#weeklyMeter progress::-moz-progress-bar{background:#38805d}
+.card{background:#fff;border:1px solid #e0e5dc;border-radius:21px;min-width:0;margin-bottom:14px}
+.readiness-buttons{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:10px 0 14px}
+.readiness-buttons button{padding:12px 4px;text-align:center;border-radius:14px;gap:5px}
+.readiness-buttons strong{font-size:14px}
+.readiness-buttons strong::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:#3d9266}
+[data-readiness=yellow] strong::before{background:#e0a431}
+[data-readiness=red] strong::before{background:#cd6050}
+.short-note summary,#chart summary{color:#46655a;font-size:13px;font-weight:650}
+#readinessCheck .eyebrow{display:none}
+#readinessCheck .card-heading{gap:5px}
+#readinessCheck h2{font-size:20px;margin-bottom:0}
+.status-pill{flex-shrink:0}
+#todayPurpose{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#adaptationBanner{padding:13px;font-size:14px;line-height:1.5}
+.bottom-nav{border-radius:32px;padding:6px;background:#0c3029f0;box-shadow:0 8px 30px #153b3340}
+.bottom-nav a{color:#e1ebe5;min-height:51px;font-size:10.5px}
+.bottom-nav a.active{color:var(--lime)}
+.nav-active-indicator{border-radius:30px;box-shadow:none;background:#ffffff17}
+.nav-active-indicator:before{display:none}
+.phase-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible;gap:5px}
+.phase-tabs button{min-width:0;font-size:13px;padding:12px 4px}
+.phase-tabs small{font-size:10px}
+.form-card,.coach-list{max-width:none}
+.field input,.field select,.field textarea,#searchHistory{font-size:16px}
+#searchHistory{padding:15px 18px;border-radius:14px;border:1px solid var(--line);width:100%;margin:4px 0 12px}
+.session-edit-bar{flex-wrap:wrap}
+.section-heading{padding:12px 0 16px}
+.section-heading p:last-child{margin:0;line-height:1.45}
+.trend-switch{display:grid;grid-template-columns:repeat(4,1fr);background:#edf1ea;padding:4px;border-radius:14px}
+.trend-switch button{border:0;background:transparent;color:#475e54;font-size:12px;font-weight:700;padding:8px 2px;min-height:40px;border-radius:10px}
+.trend-switch button[aria-pressed=true]{background:var(--pine);color:white}
+#chart{padding-top:20px}
+#chart svg{display:block;width:100%;max-height:215px;margin:10px auto}
+#chart p,#liveCoach p:not(.eyebrow){line-height:1.55;color:#50655d;font-size:15px}
+#chart p{margin-bottom:0}
+.measurement strong{font-size:30px;letter-spacing:-1px}
+.measurement small,.range,.measurement span{font-size:12px;letter-spacing:0;color:var(--muted)}
+.measurement span{text-align:right}.range{margin-bottom:14px}
+.coach-tip{padding:12px;background:#f1f6e9;border-radius:12px}
+#liveCoach h2{max-width:720px}
+#daySheet{background:var(--paper)}
+#daySheet h2{margin:0}#dayLog{margin-top:18px}
+#fieldBrief{overflow:auto}
+.field-brief-content{height:auto;min-height:100svh}
+#today .week-strip-wrap{z-index:1}
+#weeklySummary,.history-card,.card,.detail-row strong{overflow-wrap:anywhere}
+@media(min-width:860px){
+ main,.topbar{max-width:1080px}
+ .topbar{padding-top:20px;padding-bottom:18px}
+ #today.active{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(340px,1fr);column-gap:20px;align-items:start}
+ #today .week-strip-wrap{grid-column:1/-1;display:grid;grid-template-columns:210px 1fr;align-items:center;margin:0 auto 18px;width:100%}
+ .week-strip-meta{display:block;margin:0}
+ #dateLabel{font-size:22px;letter-spacing:-.8px;color:var(--ink);text-transform:none;margin-bottom:6px}
+ .week-phase-label{text-align:left}
+ .week-strip{gap:12px}
+ .week-day{border:1px solid #dce3db}
+ #summit{grid-column:1;grid-row:2;min-height:280px}
+ #readinessCheck{grid-column:2;grid-row:2;margin-bottom:0;align-self:stretch;display:flex;flex-direction:column;justify-content:center}
+ .readiness-buttons{margin:25px 0}
+ .readiness-buttons button{padding:19px 5px}
+ #weeklyMeter{grid-column:1/-1;padding:24px 4px}
+ #todayWorkoutCard,#completionRecap{grid-column:1/-1}
+ #workoutContent{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+ #workoutContent .victory{grid-column:1/-1}
+ #progress.active{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+ #progress>*{grid-column:1/-1;min-width:0}
+ #progress #trend{grid-column:1}#progress #weeklyCheckinForm{grid-column:2}
+ #progress #chart svg{max-height:none}
+ #log.active{display:grid;grid-template-columns:1.2fr 1fr;gap:14px;align-items:start}
+ #log .section-heading{grid-column:1/-1}
+ #sessionForm{grid-column:1;grid-row:3}#sessionHistory{grid-column:2;grid-row:3;min-width:0}
+ #logContextBar{grid-column:1;grid-row:2;margin:0}#searchHistory{grid-column:2;grid-row:2;margin:0;align-self:stretch}
+ .history-card{grid-template-columns:36px 1fr auto}.history-card time{grid-column:2}.history-card>div{grid-column:2/-1}
+}
+@media(max-width:480px){
+ #summit{min-height:215px}
+ #routeName{max-width:71%;font-size:30px}
+ .scenery{width:100%}
+ #routeTitle{font-size:10px}
+ .card{padding:17px}
+ .week-strip-wrap{margin-bottom:9px}
+ .day-letter{font-size:10px}
+ #routeStats{font-size:13px;max-width:75%}
+ .readiness-buttons button span{font-size:10px}
+ .summit-buttons button{padding:0 14px;font-size:13px}
+ .status-pill{font-size:10px}
+ #todayStatus{max-width:96px}
+ .bottom-nav{bottom:max(9px,env(safe-area-inset-bottom))}
+}
+@media(max-width:360px){
+ .card{padding:13px}
+ .summit-copy{padding:16px}
+ #readinessCheck h2{font-size:17px}
+ .readiness-buttons button span{font-size:9px}
+ #weeklyMeter div{font-size:11px}
+ .phase-tabs small{display:none}
+}
+
+.field-brief-mission{justify-content:center;padding:32px 0 20px}
+.field-brief-bg{background:linear-gradient(to bottom,rgba(18,62,53,.15),#153b33 90%),url("./ridge.svg") right top/auto 100% no-repeat;bottom:auto;height:35svh;opacity:.65}
+.field-brief-week-badge,.field-brief-next,.field-brief-round,.field-brief-back{color:#e0ede4}
+.field-brief-mission .eyebrow{color:var(--lime)}
+.field-brief-pause-btn,.field-brief-done-btn,.field-brief-back{font-size:15px;font-weight:750}
+#todayPurpose{margin:0 0 7px}
+#todayPurpose .swap-active-badge{margin:0}
+.session-log-header{display:none}

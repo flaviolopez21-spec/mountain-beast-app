@@ -6,8 +6,10 @@
     <meta name="theme-color" content="#183c35" />
     <meta name="description" content="TrainFor: purpose-driven training that stays private on your device." />
     <title>TrainFor</title>
-    <link rel="manifest" href="./manifest.webmanifest?v=1.3.6" />
-    <link rel="stylesheet" href="./styles.css?v=1.3.6" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="icon" href="./icon-192.png" />
+    <link rel="manifest" href="./manifest.webmanifest?v=2.0.0" />
+    <link rel="stylesheet" href="./styles.css?v=2.0.0" />
   </head>
   <body>
     <div class="update-banner" id="updateBanner" hidden>
@@ -18,12 +20,12 @@
     <section class="onboarding" id="onboarding" hidden>
       <form class="onboarding-card" id="onboardingForm">
         <span class="brand-mark" aria-hidden="true"><span>TF</span></span>
-        <p class="eyebrow">TrainFor · private setup</p>
+        <button type="button" id="cancelProfile" class="icon-button" style="float:right">Cancel</button><p class="eyebrow">TrainFor · private setup</p>
         <h1>What are you training for?</h1>
-        <p class="hero-copy">Train for the mountain. Train for health. Train for the life you want to keep living.</p>
+        <p class="hero-copy">Body measurements are optional. Your profile stays in this browser.</p>
         <div class="form-grid">
-          <label class="field"><span>Height (inches)</span><input name="heightIn" type="number" min="48" max="84" step="0.5" required /></label>
-          <label class="field"><span>Current weight (lb)</span><input name="weight" type="number" min="80" max="500" step="0.1" required /></label>
+          <label class="field"><span>Height (inches)</span><input name="heightIn" type="number" min="48" max="84" step="0.5" /></label>
+          <label class="field"><span>Current weight (lb)</span><input name="weight" type="number" min="80" max="500" step="0.1" /></label>
           <label class="field"><span>Goal weight (lb)</span><input name="goalWeight" type="number" min="80" max="500" step="0.1" /></label>
           <label class="field"><span>Goal body composition</span><input name="goalComposition" placeholder="20% body fat, size L..." /></label>
           <label class="field"><span>Gym access</span><select name="gymAccess"><option>Planet Fitness</option><option>Home gym</option><option>Outdoors only</option><option>Full gym</option></select></label>
@@ -41,16 +43,17 @@
           <label><input type="checkbox" name="days" value="6" checked /> Sat</label>
           <label><input type="checkbox" name="days" value="0" /> Sun</label>
         </fieldset>
-        <button class="primary-button" type="submit">Start training with purpose</button>
+        <button class="primary-button" type="submit">Save settings</button>
       </form>
     </section>
 
+    <div id="storageWarning" role="alert" hidden>Storage unavailable or unreadable. Changes are temporary. Export a backup before closing.</div>
     <header class="topbar">
       <a class="brand" href="#today" aria-label="TrainFor home">
         <span class="brand-mark" aria-hidden="true"><span>TF</span></span>
         <span>
           <strong>TrainFor</strong>
-          <small id="activeProgramLabel">Current Goal: 12-Week VO₂ Max Rebuild</small>
+          <small id="activeProgramLabel">Current goal 12-Week VO₂ Max Rebuild</small>
           <small id="trainingForLabel">Training For: Health · Mountain · Forever</small>
           <small id="headerWeekLabel">Week 1 of 12</small>
           <small id="headerTodayLabel">Today: loading session…</small>
@@ -69,25 +72,31 @@
           <div class="week-strip" id="weekStrip" role="navigation" aria-label="This week"></div>
         </div>
 
+        <section id="summit">
+          <div class="scenery" aria-hidden="true"></div>
+          <div class="summit-copy"><p id="routeTitle"></p><h1 id="routeName"></h1><p id="routeStats"></p>
+          <div class="summit-buttons"><button id="goSession">Start workout</button><button id="seeWorkout">Details</button></div></div>
+        </section>
+        <section id="weeklyMeter"></section>
         <article class="card readiness-check" id="readinessCheck">
           <div class="card-heading">
-            <div><p class="eyebrow">Before training</p><h2>What color is today?</h2></div>
+            <div><p class="eyebrow">Before training</p><h2>How do you feel?</h2></div>
             <span class="status-pill" id="readinessStatus">Not checked</span>
           </div>
           <div class="readiness-buttons">
-            <button data-readiness="green" aria-pressed="false"><strong>Green</strong><span>Normal breathing, decent sleep</span></button>
-            <button data-readiness="yellow" aria-pressed="false"><strong>Yellow</strong><span>Heavy legs, stress, allergies</span></button>
-            <button data-readiness="red" aria-pressed="false"><strong>Red</strong><span>Chest tightness, sharp pain, sick</span></button>
+            <button data-readiness="green" aria-pressed="false"><strong>Green</strong><span>Feeling ready</span></button>
+            <button data-readiness="yellow" aria-pressed="false"><strong>Yellow</strong><span>Take it easy</span></button>
+            <button data-readiness="red" aria-pressed="false"><strong>Red</strong><span>Rest today</span></button>
           </div>
           <div class="readiness-score-inline" id="readinessScoreInline" hidden>
             <div class="score-ring" id="readinessRing"><strong id="readinessScore">—</strong><small id="readinessScale">/100</small></div>
             <div>
-              <p class="eyebrow">Training Readiness</p>
+              <p class="eyebrow">Weekly consistency</p>
               <h3 id="beastTitle">Foundation Builder</h3>
               <p id="readinessMessage"></p>
             </div>
           </div>
-          <label class="field"><span>Readiness note</span><input id="readinessNote" placeholder="Sleep, breathing, soreness..." /></label>
+          <details class="short-note"><summary>Add a readiness note</summary><label class="field"><span>Readiness note</span><input id="readinessNote" placeholder="Sleep, breathing, soreness..." /></label></details>
         </article>
 
         <article class="card workout-card" id="todayWorkoutCard">
@@ -132,9 +141,9 @@
             <details class="today-options" id="todayOptions">
               <summary>⋯ Options</summary>
               <div class="today-options-list">
-                <button class="secondary-button" id="minimumTodayButton">Do 20-minute minimum</button>
+                <button class="secondary-button" id="minimumTodayButton">Log 20-minute minimum</button>
                 <button class="secondary-button" id="reduceTodayButton">I need to reduce it</button>
-                <button class="secondary-button" id="skipTodayButton">I need to skip today</button>
+                <button class="secondary-button" id="skipTodayButton">Skip today</button>
                 <button class="secondary-button" id="swapSessionBtn">Do a different session</button>
               </div>
             </details>
@@ -180,7 +189,7 @@
         <form class="card form-card" id="sessionForm">
           <div class="session-edit-bar">
             <span class="status-pill" id="sessionEditStatus">Editing today’s planned session</span>
-            <button class="text-button inline" type="button" id="addExtraSession">+ Add extra session</button>
+            <button class="text-button inline" type="button" id="backToPlan" hidden>Today’s plan</button><button class="text-button inline" type="button" id="addExtraSession">+ Add extra session</button>
           </div>
           <div class="form-grid">
             <label class="field date-field"><span>Date</span><span class="date-control"><span class="date-display">Choose date</span><input type="date" name="date" required aria-label="Session date" /></span></label>
@@ -198,15 +207,16 @@
           <label class="field"><span>Notes</span><textarea name="notes" rows="3" placeholder="Terrain, splits, breathing, victory..."></textarea></label>
           <button class="primary-button" id="sessionSubmitButton" type="submit">Update session</button>
         </form>
-        <div id="sessionHistory"></div>
+        <input id="searchHistory" type="search" placeholder="Search sessions, dates and notes" aria-label="Search training history"><div id="sessionHistory"></div>
       </section>
 
       <section class="view" id="progress" data-view="progress">
         <div class="section-heading">
-          <p class="eyebrow">Trends, not daily judgment</p>
+          <p class="eyebrow">Training history</p>
           <h1>Progress</h1>
           <p>Compare VO₂ and fitness trends every 2–4 weeks.</p>
         </div>
+        <section class="card" id="trend"><div class="trend-switch"><button data-metric="vo2">VO₂ max</button><button data-metric="weight">Weight</button><button data-metric="restingHr">Resting HR</button><button data-metric="minutes">Time</button></div><div id="chart"></div></section>
         <form class="card form-card" id="weeklyCheckinForm">
           <div class="card-heading"><div><p class="eyebrow">Weekly check-in</p><h2>Engine metrics</h2></div></div>
           <div class="form-grid">
@@ -258,7 +268,7 @@
         </article>
 
         <div class="progress-grid">
-          <article class="card readiness-detail"><p class="eyebrow">Current block</p><strong class="big-number" id="progressScore">Building baseline...</strong><span id="progressTitle">Log your first few sessions</span><div id="scoreBreakdown"></div></article>
+          <article class="card readiness-detail"><p class="eyebrow">Current block</p><strong class="big-number" id="progressScore">Building baseline</strong><span id="progressTitle">Log your first few sessions</span><div id="scoreBreakdown"></div></article>
           <article class="card"><p class="eyebrow">Latest metrics</p><div id="latestMetrics"></div></article>
         </div>
         <article class="card"><p class="eyebrow">12-week achievements</p><h2>Badges</h2><div class="badge-grid" id="badgeGrid"></div></article>
@@ -271,7 +281,7 @@
           <h1>Your coach</h1>
           <p>Open only what you need today.</p>
         </div>
-        <div class="coach-list" id="coachContent"></div>
+        <section id="liveCoach" class="card"></section><div class="coach-list" id="coachContent"></div>
       </section>
     </main>
 
@@ -298,6 +308,7 @@
       <a href="#coach" data-target="coach"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v10H9.5L5.5 20v-4.5H4z"/><path d="M9 10h6M9 13h3.5"/></svg></span><span class="nav-label">Coach</span></a>
     </nav>
 
+    <dialog id="daySheet"><div class="dialog-heading"><h2 id="dayTitle"></h2><button class="icon-button" id="dayClose" aria-label="Close">×</button></div><div id="dayInfo"></div><button id="dayLog" class="primary-button">Open log</button></dialog>
     <dialog id="settingsDialog">
       <div class="dialog-heading"><div><p class="eyebrow">Local-first</p><h2>Settings & privacy</h2></div><button class="icon-button" id="closeSettings" aria-label="Close settings">×</button></div>
       <label class="field"><span>Active program</span><select id="settingsProgramSelector"></select></label>
@@ -310,6 +321,7 @@
       <button class="secondary-button" id="exportCsv">Export sessions CSV</button>
       <div class="backup-reminder" id="backupReminder"></div>
       <label class="secondary-button file-button">Restore backup<input id="importData" type="file" accept="application/json" /></label>
+      <button class="secondary-button" id="newBlock">Start a new 12-week block today</button>
       <button class="secondary-button" id="editProfile">Edit profile & start date</button>
       <div class="setup-guide status-panel" id="pwaStatus"></div>
       <div class="app-version"><strong id="appVersion">TrainFor</strong><span id="appUpdated"></span></div>
@@ -375,12 +387,12 @@
         </div>
         <div class="field-brief-actions">
           <button class="field-brief-pause-btn" id="fieldBriefPause">Pause</button>
-          <button class="field-brief-done-btn" id="fieldBriefDone">Session complete →</button>
+          <button class="field-brief-done-btn" id="fieldBriefDone">Review log →</button>
         </div>
       </div>
     </div>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="./app.js?v=1.3.6"></script>
+    <script src="./app.js?v=2.0.0"></script>
   </body>
 </html>

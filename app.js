@@ -273,9 +273,9 @@ const PROGRAMS = {
 const FUTURE_PROGRAMS = ["5K Builder", "Strength Base", "Ruck Builder", "Health + Longevity", "Conditioning", "Maintenance Mode"];
 
 const STORAGE_KEY = "mountain-beast-v1";
-const DEFAULT_START = "2026-06-15";
-const APP_VERSION = "1.3.6";
-const APP_UPDATED = "June 16, 2026";
+const DEFAULT_START = dateKey(today());
+const APP_VERSION = "2.0.0";
+const APP_UPDATED = "December 28, 2026";
 const SESSION_TYPES = [
   "Zone 2 Walk", "VO₂ Intervals", "Tempo/Incline", "Hill Repeats",
   "Long Walk/Hike/Ruck", "Strength A", "Strength B", "Recovery Walk",
@@ -390,9 +390,8 @@ const BADGE_META = [
 ];
 
 const DEFAULT_PROFILE = {
-  age: 31, heightIn: 65, weight: 190, goalWeight: 170,
-  goalComposition: "Size L shirt and size 30 pants", gymAccess: "Planet Fitness",
-  hikingGoal: "Mount Rainier", injuries: "Asthma", startDate: DEFAULT_START,
+  heightIn: null, weight: null, goalWeight: null, goalComposition: "", gymAccess: "Planet Fitness",
+  hikingGoal: "Health + Mountain", injuries: "", startDate: DEFAULT_START,
   days: [1, 2, 3, 4, 5, 6]
 };
 
@@ -404,7 +403,7 @@ function initialState() {
     sessions: [],
     readiness: {},
     weeklyCheckins: [],
-    checkins: [{ date: DEFAULT_START, weight: 190, navel: 42, neck: 18.5, waist: 37.5, chest: 44, hips: 41, thigh: 23 }],
+    checkins: [],
     workouts: {},
     exerciseHistory: {},
     rucks: [],
@@ -422,6 +421,7 @@ function initialState() {
 function migrate(raw) {
   const base = initialState();
   const next = raw && typeof raw === "object" ? raw : base;
+  if(raw && (Array.isArray(raw)||!Array.isArray(raw.sessions)))throw Error("Unreadable data");
   next.setup ??= null;
   if (next.setup?.hikingGoal === "General beast mode") next.setup.hikingGoal = "Health + Mountain";
   next.selectedProgram ??= "vo2-rebuild";
@@ -446,21 +446,42 @@ function migrate(raw) {
   next.meta.lastTab ??= "today";
   next.meta.lastOpenedDate ??= null;
   next.meta.todayNotes ??= {};
+  for(const key of ["todayNotes","todaySwap"]){
+    const map=next.meta[key]||{};
+    for(const [day,value] of Object.entries(map)){
+      if(!/^\d{4}-\d\d-\d\d$/.test(day))continue;
+      const id=(next.sessions.find(l=>l.date===day&&l.source==="planned")?.programId||next.selectedProgram)+"|"+day;
+      map[id]??=value;
+      delete map[day];
+    }
+  }
   next.meta.badgeUnlocksShown ??= {};
   next.meta.badgeUnlockedAt ??= {};
   next.meta.timer ??= null;
   return dedupeSessions(next);
 }
 
+let writeBlocked = false;
 let state = loadState();
 function loadState() {
   try { return migrate(JSON.parse(localStorage.getItem(STORAGE_KEY))); }
-  catch { return initialState(); }
+  catch { writeBlocked = true; return initialState(); }
 }
-function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+function saveState() {
+  try {
+    if (writeBlocked) throw Error("Unreadable local data");
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    document.querySelector("#storageWarning").hidden=true;
+    return true;
+  } catch {
+    document.querySelector("#storageWarning").hidden=false;
+    return false;
+  }
+}
 function savedLocally(message = "Saved locally ✓") {
+  const previous = state.meta.lastSavedAt;
   state.meta.lastSavedAt = new Date().toISOString();
-  saveState();
+  if (!saveState()) { state.meta.lastSavedAt = previous; return; }
   renderSavedState();
   toast(message);
 }
@@ -501,13 +522,9 @@ function today() {
 }
 function startDate() { return atNoon(state.programStarts[state.selectedProgram] || profile().startDate || DEFAULT_START); }
 function endDate() { const date = startDate(); date.setDate(date.getDate() + 83); return date; }
-function activeDate() {
-  const now = today();
-  if (now < startDate()) return startDate();
-  if (now > endDate()) return endDate();
-  return now;
-}
-function dayIndex(date = activeDate()) { return Math.max(0, Math.min(83, Math.floor((date - startDate()) / 86400000))); }
+function activeDate() { return today(); }
+function outsideBlock(d=today()) { return d < startDate() || d > endDate(); }
+function dayIndex(date = activeDate()) { return Math.max(0, Math.min(83, Math.round((date - startDate()) / 86400000))); }
 function currentWeek(date = activeDate()) { return Math.floor(dayIndex(date) / 7) + 1; }
 function currentDay(date = activeDate()) { return dayIndex(date) % 7; }
 function adaptiveProgramBucket(key) {
@@ -530,6 +547,7 @@ function applyPlanAdjustment(plan, week, day) {
   if (adjustment.variable === "weight") {
     next.main = [...plan.main, `Progression note: ${adjustment.amount < 0 ? "reduce working weight about 10%" : `add up to ${adjustment.amount} lb to one clean movement only`}`];
   }
+  if(next.type==="VO₂ Intervals")next.minutes=Math.ceil(guidedPhases(next).phases.reduce((sum,p)=>sum+p.seconds,0)/60);
   return next;
 }
 function planFor(date = activeDate()) {
@@ -567,7 +585,7 @@ function plannedInfoForState(appState, dateValue, programId = appState.selectedP
   const program = PROGRAMS[programId] || PROGRAMS["vo2-rebuild"];
   const date = atNoon(typeof dateValue === "string" ? dateValue : dateKey(dateValue));
   const start = programStartFor(appState, programId);
-  const index = Math.max(0, Math.min(83, Math.floor((date - start) / 86400000)));
+  const index = Math.max(0, Math.min(83, Math.round((date - start) / 86400000)));
   const weekNumber = Math.floor(index / 7) + 1;
   const dayNumber = index % 7 + 1;
   const plan = program.weeks[weekNumber - 1]?.days[dayNumber - 1] || program.weeks[0].days[0];
@@ -581,14 +599,14 @@ function plannedSessionIdFor(date, programId = state.selectedProgram) {
   return plannedSessionId(date, programId, info.weekNumber, info.dayNumber, info.plan.type);
 }
 function manualSessionId(date, sessionType) {
-  return `${date}__manual__${Date.now()}__${slugify(sessionType)}`;
+  return `${date}__manual__${Date.now()}_${Math.random().toString(36).slice(2)}__${slugify(sessionType)}`;
 }
 function sessionTypeOf(session) {
   return session?.sessionType || session?.plannedType || session?.type || "";
 }
 function plannedSessionFor(date = dateKey(activeDate()), programId = state.selectedProgram) {
   const id = plannedSessionIdFor(date, programId);
-  return state.sessions.find(session => session.id === id) || null;
+  return state.sessions.find(session => session.id === id || (session.date === date && session.programId === programId && session.source === "planned")) || null;
 }
 function bestValue(...values) {
   return values.find(value => value !== undefined && value !== null && value !== "") ?? "";
@@ -616,6 +634,8 @@ function normalizeSessionRecord(record, appState = state) {
   const programId = next.programId || appState.selectedProgram || "vo2-rebuild";
   const info = plannedInfoForState(appState, date, programId);
   const existingType = sessionTypeOf(next);
+  // The training date and program identify a planned slot. Preserve its historic prescription.
+  const archived = (date < dateKey(programStartFor(appState, programId)) || date > shiftDay(dateKey(programStartFor(appState, programId)),83)) && next.source==="planned" && next.id;
   const appearsPlanned = next.source === "planned" || (
     next.source !== "manual" &&
     existingType === info.plan.type
@@ -623,13 +643,13 @@ function normalizeSessionRecord(record, appState = state) {
   const source = appearsPlanned ? "planned" : "manual";
   // For planned sessions: ID always uses the original planned type (so the slot is occupied),
   // but sessionType can be overridden (e.g. swapped to Zone 2 Walk instead of Strength A)
-  const plannedBaseType = info.plan.type;
+  const plannedBaseType = archived ? (next.plannedType || existingType) : info.plan.type;
   const sessionType = source === "planned"
     ? (next.sessionType || next.type || plannedBaseType)
     : (existingType || next.type || "Manual session");
-  const id = source === "planned"
+  const id = archived || (source === "planned"
     ? plannedSessionId(date, programId, info.weekNumber, info.dayNumber, plannedBaseType)
-    : (next.id || manualSessionId(date, sessionType));
+    : (next.id || manualSessionId(date, sessionType)));
   const minutes = bestNumber(next.duration, next.minutes);
   const averageHR = bestNumber(next.averageHR, next.avgHr);
   const now = new Date().toISOString();
@@ -638,8 +658,8 @@ function normalizeSessionRecord(record, appState = state) {
     id,
     date,
     programId,
-    weekNumber: source === "planned" ? info.weekNumber : bestNumber(next.weekNumber),
-    dayNumber: source === "planned" ? info.dayNumber : bestNumber(next.dayNumber),
+    weekNumber: archived ? next.weekNumber : source === "planned" ? info.weekNumber : bestNumber(next.weekNumber),
+    dayNumber: archived ? next.dayNumber : source === "planned" ? info.dayNumber : bestNumber(next.dayNumber),
     source,
     status: next.status || (source === "planned" ? "completed" : "completed"),
     sessionType,
@@ -666,7 +686,7 @@ function mergeSessionRecords(a, b, appState = state) {
   const second = normalizeSessionRecord(b, appState);
   const merged = { ...first, ...second };
   ["duration", "minutes", "distance", "averageHR", "avgHr", "maxHR", "maxHr", "effort", "pain", "energy", "confidence", "rounds", "hardSeconds", "recoverySeconds", "packWeight", "elevation"].forEach(key => {
-    merged[key] = bestNumber(second[key], first[key]);
+    merged[key] = Number(second[key]) || Number(first[key]) || 0;
   });
   merged.status = strongerStatus(first.status, second.status);
   merged.readinessColor = bestValue(second.readinessColor, first.readinessColor);
@@ -696,10 +716,9 @@ function upsertSession(record) {
   const normalized = normalizeSessionRecord(record);
   const existingIndex = state.sessions.findIndex(session => session.id === normalized.id);
   if (existingIndex >= 0) {
-    state.sessions[existingIndex] = mergeSessionRecords(state.sessions[existingIndex], {
-      ...normalized,
-      updatedAt: new Date().toISOString()
-    });
+    // A deliberate edit replaces supplied fields, even when cleared. Merge only legacy duplicates.
+    const old = state.sessions[existingIndex];
+    state.sessions[existingIndex] = { ...old, ...normalized, createdAt:old.createdAt, updatedAt:new Date().toISOString() };
     return state.sessions[existingIndex];
   }
   state.sessions.push({ ...normalized, createdAt: normalized.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString() });
@@ -707,23 +726,24 @@ function upsertSession(record) {
 }
 
 function adjustedPlan(plan, color) {
-  if (color !== "yellow" && color !== "red") return plan;
+  if (plan.type==="Rest" || (color !== "yellow" && color !== "red")) return plan;
   if (color === "red") {
     return {
-      ...plan, originalMinutes: plan.minutes, title: "Recovery or full rest", type: "Recovery Walk", minutes: 20, effort: "2/10",
-      warmup: [], main: ["Rest completely, or walk 10–20 minutes only if it feels restorative"],
-      cooldown: ["Stop if breathing, pain, dizziness, or chest symptoms worsen"],
-      adaptation: "Red day: hard work removed. Protect the next session."
+      ...plan, originalMinutes: plan.minutes, title: "Rest day", type: "Rest", minutes: 0, effort: "Rest",
+      warmup: [], main: ["Take today off. Recheck how you feel before your next session."],
+      cooldown: [], adaptation: "Red day. Training is paused."
     };
   }
   const factor = .65;
-  return {
+  const lighter = {
     ...plan,
     originalMinutes: plan.minutes,
     minutes: Math.max(10, Math.round(plan.minutes * factor)),
     main: plan.main.map(item => reducePrescription(item)),
     adaptation: "Keep the same effort target. Do less work and finish with energy left."
   };
+  if(lighter.type==="VO₂ Intervals") lighter.minutes=Math.ceil(guidedPhases(lighter).phases.reduce((sum,p)=>sum+p.seconds,0)/60);
+  return lighter;
 }
 function reducePrescription(text) {
   return text
@@ -768,7 +788,7 @@ function plannedCardioMinutes(week) {
     .reduce((sum, day) => sum + day.minutes, 0);
 }
 function weeklyStats(week = currentWeek()) {
-  const logs = sessionsForWeek(week);
+  const logs = completedSessions(sessionsForWeek(week));
   const cardio = logs.filter(log => !["Strength A", "Strength B", "Mobility", "Rest"].includes(log.type))
     .reduce((sum, log) => sum + Number(log.minutes || 0), 0);
   const uniqueDates = new Set(logs.filter(log => log.type !== "Rest").map(log => log.date)).size;
@@ -779,7 +799,7 @@ function weeklyStats(week = currentWeek()) {
   return { logs, cardio, uniqueDates, plannedSessions, chassis, plannedChassis, completion: Math.min(100, Math.round(uniqueDates / plannedSessions * 100)) };
 }
 function completedSessions(logs) {
-  return logs.filter(log => log.status !== "skipped" && log.type !== "Rest");
+  return logs.filter(log => ["completed","reduced"].includes(log.status) && log.type !== "Rest" && Number(log.minutes)>0);
 }
 function sessionsBetween(from, to) {
   return state.sessions.filter(session => {
@@ -813,7 +833,7 @@ function strengthSignal(logs) {
   if (!strength.length) return "none";
   const failed = strength.filter(log => /missed reps|failed|could not finish/i.test(log.notes || ""));
   if (failed.length >= 2) return "deload";
-  const latestStrength = strength.at(-1);
+  const latestStrength = latest(strength);
   const rpes = Object.entries(latestStrength)
     .filter(([key, value]) => /^rpe\d+$/.test(key) && Number(value))
     .map(([, value]) => Number(value));
@@ -826,7 +846,7 @@ function strengthSignal(logs) {
 function weightTrend() {
   const cutoff = new Date(activeDate());
   cutoff.setDate(cutoff.getDate() - 13);
-  const entries = state.checkins
+  const entries = trendPoints("weight").map(x=>({date:x.d,weight:x.v}))
     .filter(item => Number(item.weight) && atNoon(item.date) >= cutoff)
     .sort((a, b) => a.date.localeCompare(b.date));
   if (entries.length < 3) return "Not enough weight data yet.";
@@ -855,8 +875,8 @@ function buildWeeklyReview(sourceWeek = currentWeek()) {
   const priorEnd = new Date(activeDate()); priorEnd.setDate(priorEnd.getDate() - 7);
   const prior7 = completedSessions(recentSessions(7, priorEnd));
   const loadRising = trainingLoad(prior7) > 0 && trainingLoad(recent7) > trainingLoad(prior7) * 1.25;
-  const skipped = stats.logs.filter(log => log.status === "skipped").length;
-  const enough = stats.logs.length >= 3 || sourceWeek < currentWeek();
+  const skipped = sessionsForWeek(sourceWeek).filter(log => log.status === "skipped").length;
+  const enough = stats.logs.length >= 3;
   const painFlags = last14.filter(log => Number(log.pain || 0) >= 3 || textHasSafetyFlag(log));
   const breathingFlags = last14.filter(hasBreathingFlag);
   const vo2Struggles = completed.filter(log =>
@@ -882,7 +902,9 @@ function buildWeeklyReview(sourceWeek = currentWeek()) {
 
   let suggestion = null;
   let suggestionText = "Keep the next week exactly as written.";
-  if (!enough) {
+  if (currentReadiness().color === "red" || outsideBlock()) {
+    suggestionText = "Progression paused. Review the current block before adding training.";
+  } else if (!enough) {
     suggestionText = "Keep logging. A suggestion appears after at least three entries for the week.";
   } else if (targetWeek > 12) {
     suggestionText = "Finish the block as written and use the final benchmark before choosing the next mission.";
@@ -954,8 +976,8 @@ function nextBestMove() {
   const safety = completedSessions(recent).some(log => Number(log.pain || 0) >= 3 || hasBreathingFlag(log));
   const skipped = recent.filter(log => log.status === "skipped").length;
   const loadRising = trainingLoad(previous) > 0 && trainingLoad(recent) > trainingLoad(previous) * 1.25;
-  const raw = planFor();
-  if (readiness.color === "red") return { tone: "red", message: "Recover today. Rest or take the easy recovery option.", why: "Red readiness removes progression and hard work." };
+  const raw = effectivePlan();
+  if (readiness.color === "red") return { tone: "red", message: "Recover today. Take a rest day.", why: "Red readiness removes progression and hard work." };
   if (readiness.color === "yellow") return { tone: "yellow", message: "Use the Yellow version. Keep the same easy effort and do less.", why: "Today’s readiness check is the only daily adjustment." };
   if (safety) return { tone: "yellow", message: "Hold progression. Pain or breathing notes appeared recently.", why: "The written workout stays intact; use Yellow or Red if those signals are present today." };
   if (skipped >= 2) return { tone: "neutral", message: "Protect the streak: aim for the 20-minute minimum version.", why: "Recent missed sessions suggest that a smaller win may be more useful than extra load." };
@@ -987,7 +1009,7 @@ function badgeRequirement(week) {
 function badgeProgress(week) {
   const stats = weeklyStats(week);
   const required = week === 1 ? 1 : Math.ceil(stats.plannedSessions * .5);
-  const completed = week === 1 ? Math.min(1, stats.logs.filter(log => log.type !== "Rest").length) : Math.min(required, stats.uniqueDates);
+  const completed = week === 1 ? Math.min(1, stats.logs.length) : Math.min(required, stats.uniqueDates);
   return { completed, required, percent: Math.min(100, Math.round(completed / Math.max(1, required) * 100)) };
 }
 function badgeUnlockDate(week) {
@@ -998,7 +1020,7 @@ function syncBadgeUnlockDates() {
   let changed = false;
   earnedBadgeWeeks().forEach(week => {
     if (bucket[week]) return;
-    const logs = sessionsForWeek(week).filter(log => log.type !== "Rest").sort((a, b) => a.date.localeCompare(b.date));
+    const logs = completedSessions(sessionsForWeek(week)).filter(log => log.type !== "Rest").sort((a, b) => a.date.localeCompare(b.date));
     bucket[week] = logs.at(-1)?.date || dateKey(today());
     changed = true;
   });
@@ -1052,7 +1074,7 @@ function readinessScore() {
   const hardDone = stats.logs.some(log => ["VO₂ Intervals", "Tempo/Incline", "Hill Repeats", "Benchmark"].includes(log.type));
   const longDone = stats.logs.some(log => log.type === "Long Walk/Hike/Ruck");
   const strengthDone = stats.logs.some(log => ["Strength A", "Strength B"].includes(log.type));
-  const checkin = latest(state.weeklyCheckins);
+  const checkin = latest(state.weeklyCheckins.filter(x=>x.programId===state.selectedProgram && !outsideBlock(atNoon(x.date))));
   const pains = stats.logs.map(log => Number(log.pain || 0));
   const avgPain = pains.length ? pains.reduce((a, b) => a + b, 0) / pains.length : null;
   const components = {
@@ -1065,7 +1087,7 @@ function readinessScore() {
   };
   const total = Object.values(components).reduce((sum, item) => sum + item.points, 0);
   const title = total >= 90 ? "Goal Ready" : total >= 75 ? "Performance Ready" : total >= 60 ? "Engine Building" : total >= 45 ? "Capacity Growing" : total >= 25 ? "Consistency Building" : "Foundation Builder";
-  const programLogs = state.sessions.filter(session => session.programId === state.selectedProgram);
+  const programLogs = completedSessions(state.sessions.filter(session => session.programId === state.selectedProgram && !outsideBlock(atNoon(session.date))));
   return { total, title, components, stats, hasBaseline: programLogs.length >= 3 };
 }
 
@@ -1073,7 +1095,7 @@ function renderToday() {
   const date = activeDate();
   const plannedRaw = planFor(date);
   const swapType = activeTodaySwap();
-  const raw = swapType ? sessionTemplateFor(swapType) : plannedRaw;
+  const raw = effectivePlan();
   const readiness = currentReadiness();
   const plan = adjustedPlan(raw, readiness.color);
   const matching = plannedSessionFor(dateKey(date));
@@ -1084,28 +1106,26 @@ function renderToday() {
   document.querySelector("#headerWeekLabel").textContent = `Week ${plannedRaw.week} of 12`;
   document.querySelector("#activeProgramLabel").textContent = `Current Goal: ${activeProgram().name}`;
   document.querySelector("#trainingForLabel").textContent = `Training For: ${trainingForText()}`;
-  const readinessName = readiness.color ? readiness.color[0].toUpperCase() + readiness.color.slice(1) : "Green";
+  const readinessName = readiness.color ? readiness.color[0].toUpperCase() + readiness.color.slice(1) : "Unchecked";
   const headerToday = document.querySelector("#headerTodayLabel");
   if (headerToday) headerToday.textContent = `Today: ${plan.type} · ${readinessName} · ${plan.minutes ? `${plan.minutes} min` : plan.main[0]}`;
   renderWeekStrip();
+  renderSummit(plan, matching);
   const swapBadge = swapType
     ? ` <span class="swap-active-badge">↺ Swapped<button id="resetSwapBtn" aria-label="Reset to planned session">×</button></span>`
     : "";
   document.querySelector("#todayPurpose").innerHTML = `${sessionIcon(raw.type, "inline")}<span>Week ${plannedRaw.week}, Day ${plannedRaw.day} · ${raw.type}</span>${swapBadge}`;
   document.querySelector("#todayWorkout").textContent = plan.title;
-  document.querySelector("#todayStatus").textContent = matching?.status === "skipped" ? "Protected day" : reduced ? "Minimum done" : completed ? "Completed today" : raw.title;
+  document.querySelector("#todayStatus").textContent = matching?.status === "skipped" ? "Protected day" : reduced ? "Minimum done" : completed ? "Completed today" : plan.minutes ? plan.minutes + " min" : "Rest";
   document.querySelector("#todayStatus").classList.toggle("done", completed || reduced);
   const nextMove = nextBestMove();
-  document.querySelector("#adaptationBanner").innerHTML = readiness.color === "yellow"
-    ? `<div class="adaptation-comparison"><div><span>Original</span><strong>${plan.originalMinutes} min</strong></div><div><span>Today</span><strong>${plan.minutes} min</strong></div><div><span>Effort</span><strong>${plan.effort}</strong></div></div><div class="adaptation-message"><strong>Adjustment: Yellow day, reduced about 35%.</strong> Goal: ${plan.adaptation}</div>`
-    : readiness.color === "red"
-      ? `<div class="adaptation-comparison"><div><span>Original</span><strong>${plan.originalMinutes} min</strong></div><div><span>Today</span><strong>Rest / ${plan.minutes} min easy</strong></div><div><span>Effort</span><strong>${plan.effort}</strong></div></div><div class="adaptation-message">${plan.adaptation}</div>`
-      : `<div class="adaptation-comparison"><div><span>Original</span><strong>${raw.minutes} min</strong></div><div><span>Today</span><strong>${raw.minutes} min</strong></div><div><span>Adjustment</span><strong>Full plan</strong></div></div><div class="adaptation-message">${nextMove.message}</div>`;
+  document.querySelector("#adaptationBanner").textContent = plan.type === "Rest" ? plan.main[0] :
+    (plan.adaptation ? (plan.originalMinutes + " → " + plan.minutes + " min · " + plan.adaptation) : nextMove.message);
   document.querySelector("#adaptationBanner").className = `adaptation-banner ${readiness.color || "neutral"}`;
   document.querySelector("#workoutContent").innerHTML =
     (raw.adaptiveNote ? `<div class="plan-adjustment-note">Adjusted from weekly review: ${raw.adaptiveNote}.</div>` : "") +
     workoutDetails(plan);
-  document.querySelector("#workoutNotes").value = matching?.notes || state.meta.todayNotes[dateKey(date)] || "";
+  document.querySelector("#workoutNotes").value = matching?.notes || state.meta.todayNotes[swapKey(dateKey(date))] || "";
   document.querySelector("#readinessNote").value = readiness.note || "";
   document.querySelectorAll("[data-readiness]").forEach(button => {
     const selected = button.dataset.readiness === readiness.color;
@@ -1117,15 +1137,15 @@ function renderToday() {
   status.className = `status-pill ${readiness.color || ""}`;
   const score = readinessScore();
   const scoreInline = document.querySelector("#readinessScoreInline");
-  if (scoreInline) scoreInline.hidden = !readiness.color;
+  if (scoreInline) scoreInline.hidden = true;
   document.querySelector("#readinessScore").textContent = score.hasBaseline ? score.total : "…";
   document.querySelector("#readinessScale").style.display = score.hasBaseline ? "" : "none";
   setRingProgress("#readinessRing", score.hasBaseline ? score.total * 3.6 : 0);
   document.querySelector("#beastTitle").textContent = score.hasBaseline ? score.title : "Building baseline...";
   document.querySelector("#readinessMessage").textContent = score.hasBaseline
     ? `${score.stats.cardio} cardio min · ${score.stats.completion}% complete this week`
-    : `${state.sessions.filter(session => session.programId === state.selectedProgram).length}/3 sessions logged`;
-  document.querySelector("#completeTodayButton").textContent = completed ? "Completed today ✓" : "Complete Session";
+    : `${completedSessions(state.sessions.filter(session => session.programId === state.selectedProgram && !outsideBlock(atNoon(session.date)))).length}/3 sessions logged`;
+  document.querySelector("#completeTodayButton").textContent = completed ? "Logged today ✓" : plan.type==="Rest" ? "Log rest" : "Complete session";
   document.querySelector("#completeTodayButton").disabled = completed;
   document.querySelector("#completeTodayButton").classList.toggle("completed", completed);
   document.querySelector("#todayCompletionStatus").textContent = matching?.status === "skipped"
@@ -1134,12 +1154,12 @@ function renderToday() {
     : completed ? "Session complete. Nice work." : "";
   renderCompletionRecap(matching, raw, plan, readiness);
   const intervalBtn = document.querySelector("#intervalTimerButton");
-  intervalBtn.hidden = raw.type !== "VO₂ Intervals";
+  intervalBtn.hidden = plan.type !== "VO₂ Intervals";
   if (intervalBtn.hidden && intervalBtn.classList.contains("active")) {
     intervalBtn.classList.remove("active");
     document.querySelector(".timer-kind-btn[data-timer-kind='main']")?.classList.add("active");
   }
-  document.querySelector("#miniWorkoutText").textContent = `Today: ${plan.title} · ${plan.minutes} min · ${readiness.color ? readiness.color[0].toUpperCase() + readiness.color.slice(1) : "Green"}`;
+  document.querySelector("#miniWorkoutText").textContent = `Today: ${plan.title} · ${plan.minutes} min · ${readiness.color ? readiness.color[0].toUpperCase() + readiness.color.slice(1) : "Unchecked"}`;
   document.querySelector("#miniWorkout").hidden = false;
   renderSavedState();
 }
@@ -1152,7 +1172,7 @@ function renderCompletionRecap(session, raw, plan, readiness) {
     return;
   }
   const stats = weeklyStats(raw.week);
-  const readinessName = readiness.color ? readiness.color[0].toUpperCase() + readiness.color.slice(1) : "Green";
+  const readinessName = readiness.color ? readiness.color[0].toUpperCase() + readiness.color.slice(1) : "Unchecked";
   const adjustment = plan.originalMinutes
     ? `${readinessName} day: ${plan.minutes} from ${plan.originalMinutes} min`
     : `${readinessName} day: full plan`;
@@ -1160,7 +1180,7 @@ function renderCompletionRecap(session, raw, plan, readiness) {
   const content = document.querySelector("#completionRecapContent");
   if (!content) return;
   content.innerHTML = [
-    ["Session", `<span class="recap-session">${sessionIcon(session.sessionType || session.type)}${session.sessionType || session.type}</span>`],
+    ["Session",session.sessionType||session.type],
     ["Training time", `${session.minutes || 0} min`],
     ["Adjustment", adjustment],
     ["Readiness", readinessName],
@@ -1168,7 +1188,7 @@ function renderCompletionRecap(session, raw, plan, readiness) {
     ["Engine", `+${["Strength A","Strength B","Mobility","Rest"].includes(session.sessionType || session.type) ? 0 : session.minutes || 0} min`],
     ["Week progress", `${stats.uniqueDates} / ${stats.plannedSessions} sessions`],
     ["Badge progress", `${progress.completed} / ${progress.required}`]
-  ].map(([label, value]) => `<div><span>${label}</span><strong>${value}</strong></div>`).join("");
+  ].map(([label, value]) => `<div><span>${label}</span><strong>${escapeHtml(value)}</strong></div>`).join("");
   recap.hidden = false;
 }
 
@@ -1204,7 +1224,7 @@ function renderWeekStrip() {
     }
     const label = d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
     const statusText = session?.status ? `: ${session.status}` : "";
-    return `<button class="week-day${isToday ? " today" : ""}${isFuture ? " future" : ""}" data-date="${key}" aria-label="${label}${statusText}"${isFuture ? " disabled" : ""}>
+    return `<button class="week-day${isToday ? " today" : ""}${isFuture ? " future" : ""}" data-date="${key}" aria-label="${label}${statusText}">
       <span class="day-letter">${letter}</span>
       <span class="day-num">${d.getDate()}</span>
       <span class="day-dot ${dotClass}"></span>
@@ -1294,7 +1314,7 @@ function sessionLogHeader(type) {
 function setFormValue(form, name, value) {
   const field = form.elements[name];
   if (!field || value === undefined || value === null) return;
-  field.value = value;
+  field.value = field.type==="number" && Number(value)===0 && Number(field.min)>0 ? "" : value;
 }
 function setLogModeCopy(mode, session = null) {
   const status = document.querySelector("#sessionEditStatus");
@@ -1304,14 +1324,17 @@ function setLogModeCopy(mode, session = null) {
     status.textContent = "Manual extra session";
     submit.textContent = session?.id ? "Update session" : "Save session locally";
   } else {
-    status.textContent = "Editing today’s planned session";
-    submit.textContent = "Update session";
+    status.textContent = session.date === dateKey(today()) ? "Today’s session" : "Planned session";
+    submit.textContent = state.sessions.some(x=>x.id===session.id) ? "Update session" : "Save session";
   }
 }
 function fillSessionForm(session, mode = "planned") {
   const form = document.querySelector("#sessionForm");
   if (!form) return;
+  form.reset();
   form.dataset.mode = mode;
+  form.dataset.dirty = "";
+  form.elements.date.max = dateKey(today());
   form.elements.editingId.value = session?.id || "";
   form.elements.source.value = mode;
   setFormValue(form, "date", session.date);
@@ -1325,38 +1348,41 @@ function fillSessionForm(session, mode = "planned") {
   ].forEach(name => setFormValue(form, name, session[name]));
   if (session.averageHR && form.elements.avgHr) form.elements.avgHr.value = session.averageHR;
   if (session.maxHR && form.elements.maxHr) form.elements.maxHr.value = session.maxHR;
+  for(const input of form.querySelectorAll('.strength-log input')) setFormValue(form,input.name,session[input.name]);
   setLogModeCopy(mode, session);
+  updateContext(form);
 }
 function plannedSessionDraft(date = dateKey(activeDate())) {
   const rawInfo = plannedInfoForState(state, date, state.selectedProgram);
   const planned = plannedSessionFor(date) || {};
   const readiness = state.readiness[date] || {};
   const dateObj = atNoon(date);
-  const raw = planFor(dateObj);
+  const raw = effectivePlan(dateObj);
   const plan = adjustedPlan(raw, readiness.color);
   return normalizeSessionRecord({
     ...planned,
-    id: plannedSessionId(date, state.selectedProgram, rawInfo.weekNumber, rawInfo.dayNumber, rawInfo.plan.type),
+    id: planned.id || plannedSessionId(date, state.selectedProgram, rawInfo.weekNumber, rawInfo.dayNumber, rawInfo.plan.type),
     date,
     programId: state.selectedProgram,
     weekNumber: rawInfo.weekNumber,
     dayNumber: rawInfo.dayNumber,
     source: "planned",
     status: planned.status || "planned",
-    type: planned.sessionType || planned.type || rawInfo.plan.type,
-    sessionType: planned.sessionType || planned.type || rawInfo.plan.type,
+    type: planned.sessionType || planned.type || plan.type,
+    sessionType: planned.sessionType || planned.type || plan.type,
     plannedType: rawInfo.plan.type,
     minutes: planned.minutes || plan.minutes,
     duration: planned.duration || planned.minutes || plan.minutes,
     effort: planned.effort || Number(String(plan.effort).match(/\d+/)?.[0] || 5),
-    readinessColor: planned.readinessColor || readiness.color || "green",
-    notes: planned.notes || state.meta.todayNotes[date] || ""
+    readinessColor: planned.readinessColor || readiness.color || "",
+    notes: planned.notes || state.meta.todayNotes[swapKey(date)] || ""
   });
 }
 function loadPlannedLogForm(force = false) {
   const form = document.querySelector("#sessionForm");
   if (!form || (!force && form.dataset.mode === "manual")) return;
   fillSessionForm(plannedSessionDraft(), "planned");
+  if(outsideBlock() && !plannedSessionFor()) startManualSession();
 }
 function startManualSession() {
   const form = document.querySelector("#sessionForm");
@@ -1401,12 +1427,13 @@ function collectSessionForm(form) {
   if (data.source === "planned") {
     const info = plannedInfoForState(state, data.date, state.selectedProgram);
     const userType = data.type;  // preserve what the user actually selected
-    data.id = plannedSessionId(data.date, state.selectedProgram, info.weekNumber, info.dayNumber, info.plan.type);
-    data.weekNumber = info.weekNumber;
-    data.dayNumber = info.dayNumber;
+    data.id = plannedSessionFor(data.date)?.id || plannedSessionId(data.date, state.selectedProgram, info.weekNumber, info.dayNumber, info.plan.type);
+    const historical=outsideBlock(atNoon(data.date)) && plannedSessionFor(data.date);
+    data.weekNumber = historical?.weekNumber || info.weekNumber;
+    data.dayNumber = historical?.dayNumber || info.dayNumber;
     data.type = userType;              // keep user's selection
     data.sessionType = userType;       // keep user's selection
-    data.plannedType = info.plan.type; // record what was originally scheduled
+    data.plannedType = historical?.plannedType || info.plan.type; // record what was originally scheduled
   } else {
     data.id = data.editingId || manualSessionId(data.date, data.type);
   }
@@ -1414,6 +1441,8 @@ function collectSessionForm(form) {
   return data;
 }
 function upsertRuckForSession(session) {
+  state.rucks=state.rucks.filter(r=>r.sessionId!==session.id);
+  if (session.status==="skipped")return;
   if (session.type !== "Long Walk/Hike/Ruck" && session.sessionType !== "Long Walk/Hike/Ruck") return;
   const item = {
     sessionId: session.id,
@@ -1432,7 +1461,7 @@ function upsertRuckForSession(session) {
 }
 function renderLog() {
   const form = document.querySelector("#sessionForm");
-  if (!form.dataset.mode) loadPlannedLogForm(true);
+  if (!form.dataset.mode || (!form.dataset.dirty && form.dataset.mode!=="manual" && form.elements.date.value===dateKey(today()))) loadPlannedLogForm(true);
   if (!form.elements.date.value) form.elements.date.value = dateKey(activeDate());
   syncDateControl(form.elements.date);
   if (!document.querySelector("#dynamicLogFields").innerHTML) document.querySelector("#dynamicLogFields").innerHTML = dynamicFields(form.elements.type.value);
@@ -1444,14 +1473,16 @@ function renderLog() {
     ctxBar.hidden = false;
     ctxBar.innerHTML = `${sessionIcon(sessionType, "")}<div><span>Week ${weekNum} · ${isManual ? "Extra session" : "Planned session"}</span><strong>${sessionType}</strong></div>`;
   }
+  updateContext(form);
   const unique = new Map();
   state.sessions
     .filter(session => session.programId === state.selectedProgram)
     .forEach(session => unique.set(session.id, session));
   const logs = [...unique.values()].sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
-  document.querySelector("#sessionHistory").innerHTML = `<article class="card"><p class="eyebrow">Session history</p><h2>${logs.length} logged session${logs.length === 1 ? "" : "s"}</h2>${logs.slice(0, 20).map(log => `
+  const filtered=logs.filter(matchesSearch);
+  document.querySelector("#sessionHistory").innerHTML = `<article class="card"><p class="eyebrow">Session history</p><h2>${logs.length} logged session${logs.length === 1 ? "" : "s"}</h2>${!filtered.length&&logs.length?"<p>No matching sessions.</p>":""}${filtered.map(log => `
     <div class="history-card"><span class="history-icon">${sessionIcon(sessionTypeOf(log))}</span><time>${atNoon(log.date).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</time>
-    <div><strong>${escapeHtml(sessionTypeOf(log))}</strong><span>${log.source === "manual" ? "Extra · " : ""}${log.minutes || log.duration || 0} min · effort ${log.effort || 0}/10${log.avgHr || log.averageHR ? ` · ${log.avgHr || log.averageHR} bpm` : ""}</span></div><strong>${log.pain || 0}/10</strong>
+    <div><strong>${escapeHtml(sessionTypeOf(log))}</strong><span>${log.status==="skipped" ? "Skipped · " : log.source === "manual" ? "Extra · " : ""}${log.minutes || log.duration || 0} min · effort ${log.effort || 0}/10${log.avgHr || log.averageHR ? ` · ${log.avgHr || log.averageHR} bpm` : ""}</span></div><strong>${log.pain || 0}/10</strong>
     <div class="history-actions"><button type="button" data-action="edit-session" data-session-id="${escapeHtml(log.id)}">Edit</button><button type="button" data-action="delete-session" data-session-id="${escapeHtml(log.id)}">Delete</button></div></div>`).join("")}</article>`;
 }
 function editSessionFromHistory(id) {
@@ -1470,8 +1501,9 @@ function deleteSessionFromHistory(id) {
   if (!confirm(`Delete ${label}? This only removes it from this device.`)) return;
   state.sessions = state.sessions.filter(item => item.id !== id);
   state.rucks = state.rucks.filter(item => item.sessionId !== id);
-  if (session.source === "planned" && state.meta.todayNotes?.[session.date] === session.notes) delete state.meta.todayNotes[session.date];
+  if (session.source === "planned" && state.meta.todayNotes?.[swapKey(session.date)] === session.notes) delete state.meta.todayNotes[swapKey(session.date)];
   const form = document.querySelector("#sessionForm");
+  if(session.source==="planned" && state.meta.todaySwap)delete state.meta.todaySwap[swapKey(session.date)];
   if (form?.elements.editingId.value === id) loadPlannedLogForm(true);
   savedLocally("Session deleted ✓");
   renderLog();
@@ -1479,38 +1511,30 @@ function deleteSessionFromHistory(id) {
   renderToday();
 }
 
-function latestVo2() {
-  const checkin = [...state.weeklyCheckins].filter(item => item.vo2).sort((a, b) => a.date.localeCompare(b.date)).at(-1);
-  const health = state.healthImport?.latest?.HKQuantityTypeIdentifierVO2Max;
-  return Number(checkin?.vo2 || health?.value || 28.7);
-}
-function latestRestingHr() {
-  const checkin = [...state.weeklyCheckins].filter(item => item.restingHr).sort((a, b) => a.date.localeCompare(b.date)).at(-1);
-  const health = state.healthImport?.latest?.HKQuantityTypeIdentifierRestingHeartRate;
-  return Number(checkin?.restingHr || health?.value || 0);
-}
+function latestVo2(){return trendPoints("vo2").at(-1)?.v || 0}
+function latestRestingHr(){return trendPoints("restingHr").at(-1)?.v || 0}
 function renderProgress() {
   syncBadgeUnlockDates();
   const score = readinessScore();
-  const checkin = latest(state.weeklyCheckins) || {};
+  const checkin = latest(state.weeklyCheckins.filter(x=>x.programId===state.selectedProgram)) || {};
   const body = latest(state.checkins) || {};
   const scoreCard = document.querySelector("#progressScore").closest(".readiness-detail");
   scoreCard.classList.toggle("baseline", !score.hasBaseline);
   document.querySelector("#progressScore").textContent = score.hasBaseline ? score.total : "Building baseline...";
-  document.querySelector("#progressTitle").textContent = score.hasBaseline ? score.title : `${state.sessions.filter(session => session.programId === state.selectedProgram).length}/3 sessions logged`;
+  document.querySelector("#progressTitle").textContent = score.hasBaseline ? score.title : `${completedSessions(state.sessions.filter(session => session.programId === state.selectedProgram && !outsideBlock(atNoon(session.date)))).length}/3 sessions logged`;
   document.querySelector("#scoreBreakdown").innerHTML = score.hasBaseline
     ? Object.values(score.components).map(item => `<div class="score-component"><span>${item.label}</span><strong>${item.points}/${item.max}</strong></div>`).join("")
-    : `<div class="pace-note">Training Readiness appears after three sessions so an empty week never looks like a failing score.</div>`;
+    : `<div class="pace-note">Weekly consistency appears after three sessions so an empty week never looks like a failing score.</div>`;
   document.querySelector("#latestMetrics").innerHTML = [
-    ["VO₂ max estimate", latestVo2().toFixed(1)],
+    ["VO₂ max estimate", latestVo2() ? latestVo2().toFixed(1) : "—"],
     ["Resting HR", latestRestingHr() ? `${latestRestingHr()} bpm` : "—"],
-    ["Body weight", checkin.weight || body.weight ? `${checkin.weight || body.weight} lb` : "—"],
+    ["Body weight", body.weight ? `${body.weight} lb` : "—"],
     ["Longest walk/hike", checkin.longestDistance ? `${checkin.longestDistance} mi` : longestDistance()],
     ["Same-route average HR", checkin.routeAvgHr ? `${checkin.routeAvgHr} bpm` : "—"],
     ["Energy / sleep", checkin.energy ? `${checkin.energy}/10 · ${checkin.sleep || "—"}/10` : "—"],
     ["Confidence", checkin.confidence ? `${checkin.confidence}/10` : "—"],
     ["Breathing", checkin.breathingNotes || "No weekly note"]
-  ].map(([label, value]) => `<div class="detail-row"><span>${label}</span><strong>${value}</strong></div>`).join("");
+  ].map(([label, value]) => `<div class="detail-row"><span>${label}</span><strong>${escapeHtml(value)}</strong></div>`).join("");
   document.querySelector("#badgeGrid").innerHTML = activeProgram().badges
     .map((_, index) => badgeMarkup(index + 1, badgeEarned(index + 1))).join("");
   document.querySelector("#weeklyBars").innerHTML = activeProgram().weeks.map((week, index) => {
@@ -1518,6 +1542,7 @@ function renderProgress() {
     const height = Math.min(100, Math.round(stats.cardio / Math.max(1, plannedCardioMinutes(index + 1)) * 100));
     return `<div class="weekly-column"><div class="weekly-bar"><i style="height:${height}%"></i></div><strong>W${index + 1}</strong><small>${stats.cardio}m · ${stats.completion}%</small></div>`;
   }).join("");
+  plotTrend();
   renderSystemRings();
   renderWeek1Comparison();
   renderWeeklySummary();
@@ -1563,7 +1588,7 @@ function renderWeeklySummary() {
     ["What happened", review.what],
     ["What it means", review.meaning],
     ["Suggested adjustment", applied ? `${review.suggestionText} Applied to Week ${review.targetWeek}.` : review.suggestionText]
-  ].map(([label, value]) => `<div><span>${label}</span><strong>${value}</strong></div>`).join("");
+  ].map(([label, value]) => `<div><span>${label}</span><strong>${escapeHtml(value)}</strong></div>`).join("");
   document.querySelector("#weeklyReviewDetails").textContent = review.details;
   const actions = document.querySelector("#weeklyReviewActions");
   actions.hidden = !review.suggestion || !!applied;
@@ -1590,6 +1615,7 @@ const COACH_SECTIONS = [
   ["Mindset", "The number is feedback, not identity. Every walk is a vote for your future self. You are training because you are responsible for your body now."]
 ];
 function renderCoach() {
+  showCoach();
   document.querySelector("#coachContent").innerHTML = COACH_SECTIONS.map(([title, body], index) =>
     `<details class="coach-card" ${index === 0 ? "open" : ""}><summary>${title}<span>+</span></summary><div>${body}</div></details>`).join("");
 }
@@ -1612,7 +1638,7 @@ function showOnboarding() {
   const form = document.querySelector("#onboardingForm");
   const p = profile();
   ["heightIn", "goalWeight", "goalComposition", "gymAccess", "hikingGoal", "injuries"].forEach(key => form.elements[key].value = p[key] || "");
-  form.elements.weight.value = latest(state.checkins)?.weight || p.weight;
+  form.elements.weight.value = latest(state.checkins)?.weight || p.weight || "";
   form.elements.startDate.value = state.programStarts[state.selectedProgram] || p.startDate;
   form.querySelectorAll('input[name="days"]').forEach(input => input.checked = p.days.includes(Number(input.value)));
   document.querySelector("#onboarding").hidden = false;
@@ -1720,6 +1746,7 @@ function navigate(target) {
   if (target === "log") renderLog();
   if (target === "progress") renderProgress();
   if (target === "coach") renderCoach();
+  if (location.hash !== "#"+target) history.replaceState(null,"","#"+target);
   state.meta.lastTab = target;
   state.meta.lastOpenedDate = dateKey(today());
   saveState();
@@ -1797,7 +1824,7 @@ function showBadgeDetails(week) {
     ["Requirement", badgeRequirement(week)],
     ["Progress", `${progress.completed} / ${progress.required} sessions (${progress.percent}%)`],
     ["Unlock date", unlockDate ? atNoon(unlockDate).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : "Not unlocked yet"]
-  ].map(([label, value]) => `<div><span>${label}</span><strong>${value}</strong></div>`).join("");
+  ].map(([label, value]) => `<div><span>${label}</span><strong>${escapeHtml(value)}</strong></div>`).join("");
   overlay.hidden = false;
   requestAnimationFrame(() => overlay.classList.add("visible"));
   document.querySelector("#badgeDetailDone").focus();
@@ -1831,7 +1858,7 @@ function renderPwaStatus() {
   const el = document.querySelector("#pwaStatus");
   if (!el) return;
   const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-  const swSupported = "serviceWorker" in navigator;
+  const swSupported = "serviceWorker" in navigator && location.protocol!=="file:" && !document.documentElement.hasAttribute("data-portable");
   const lastBackup = state.meta.lastBackupAt
     ? new Date(state.meta.lastBackupAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
     : "Never";
@@ -1843,7 +1870,7 @@ function renderPwaStatus() {
     ["Session logs", state.sessions.length],
     ["Last backup", lastBackup],
     ["New since backup", sessionsSinceBackup]
-  ].map(([label, value]) => `<div class="detail-row"><span>${label}</span><strong>${value}</strong></div>`).join("");
+  ].map(([label, value]) => `<div class="detail-row"><span>${label}</span><strong>${escapeHtml(value)}</strong></div>`).join("");
 }
 function sessionsCsv() {
   const headers = [
@@ -1862,7 +1889,7 @@ function upsertTodaySession(status, options = {}) {
   const date = dateKey(activeDate());
   const plannedRaw = planFor();
   const swapType = activeTodaySwap();
-  const raw = swapType ? sessionTemplateFor(swapType) : plannedRaw;
+  const raw = effectivePlan();
   const readiness = currentReadiness();
   const plan = adjustedPlan(raw, readiness.color);
   const existing = plannedSessionFor(date);
@@ -1875,8 +1902,8 @@ function upsertTodaySession(status, options = {}) {
   const session = upsertSession({
     ...(existing || {}),
     date,
-    type: raw.type,
-    sessionType: raw.type,
+    type: plan.type,
+    sessionType: plan.type,
     plannedType: plannedRaw.type,
     source: "planned",
     weekNumber: plannedRaw.week,
@@ -1889,15 +1916,16 @@ function upsertTodaySession(status, options = {}) {
     confidence: Number(existing?.confidence || 0),
     breathing: existing?.breathing || "Normal",
     programId: state.selectedProgram,
-    readinessColor: readiness.color || "green",
+    readinessColor: readiness.color || "",
     status
   });
-  state.meta.todayNotes[date] = session.notes;
+  state.meta.todayNotes[swapKey(date)] = session.notes;
+  upsertRuckForSession(session);
   return session;
 }
 function saveTodayNotes(note) {
   const date = dateKey(activeDate());
-  state.meta.todayNotes[date] = note;
+  state.meta.todayNotes[swapKey(date)] = note;
   const existing = plannedSessionFor(date);
   if (existing) {
     existing.notes = String(note || "").trim();
@@ -1917,7 +1945,7 @@ function timerText(seconds) {
   return `${String(minutes).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 }
 function firstMinutes(items, fallback) {
-  const match = (items || []).join(" ").match(/(\d+)\s*min/i);
+  const match = (items || []).join(" ").match(/(\d+)(?:[–-]\d+)?\s*min/i);
   return match ? Number(match[1]) : fallback;
 }
 function intervalPhases(plan) {
@@ -1943,8 +1971,8 @@ function renderTimer() {
   const percent = timerState.totalSeconds ? Math.min(100, Math.round((completedSeconds + phaseElapsed) / timerState.totalSeconds * 100)) : 0;
   document.querySelector("#timerPhase").textContent = phase?.label || "Timer complete";
   document.querySelector("#timerDisplay").textContent = timerText(timerState.remaining);
-  document.querySelector("#timerRound").textContent = timerState.totalRounds > 1
-    ? `Round ${phase?.round || 1} of ${timerState.totalRounds}` : "";
+  document.querySelector("#timerRound").textContent = timerState.totalRounds > 1 && phase?.round
+    ? `Round ${phase.round} of ${timerState.totalRounds}` : "";
   const nextLabel = document.querySelector("#timerNext");
   if (nextLabel) nextLabel.textContent = next ? `Next: ${timerText(next.seconds)} ${next.label.toLowerCase()}` : phase ? "Final phase" : "Ready to log";
   const progress = document.querySelector("#timerProgress");
@@ -1957,6 +1985,7 @@ function renderTimer() {
   const finish = document.querySelector("#timerFinish");
   if (finish) finish.hidden = !!phase;
   renderFieldBrief();
+  document.querySelector("#goSession").textContent=timerState.phases[timerState.phaseIndex] ? "View timer" : "Review session";
 }
 function renderFieldBrief() {
   const brief = document.querySelector("#fieldBrief");
@@ -1970,11 +1999,12 @@ function renderFieldBrief() {
   const set = (id, text) => { const el = qs(id); if (el) el.textContent = text; };
   set("#fieldBriefPhaseLabel", phase?.label || "Timer complete");
   set("#fieldBriefTime", timerText(timerState.remaining));
-  set("#fieldBriefRound", timerState.totalRounds > 1 ? `Round ${phase?.round || 1} of ${timerState.totalRounds}` : "");
+  set("#fieldBriefRound", timerState.totalRounds > 1 && phase?.round ? `Round ${phase.round} of ${timerState.totalRounds}` : "");
   set("#fieldBriefNext", next ? `Next: ${timerText(next.seconds)} ${next.label.toLowerCase()}` : (phase ? "Final phase" : "Ready to log"));
   const bar = qs("#fieldBriefBar");
   if (bar) bar.style.width = `${percent}%`;
   const pauseBtn = qs("#fieldBriefPause");
+  if (pauseBtn) pauseBtn.disabled = !phase;
   if (pauseBtn) pauseBtn.textContent = timerState.running ? "Pause" : "Resume";
   brief.classList.toggle("field-hard", timerState.running && phase?.label === "Hard interval");
   brief.classList.toggle("field-easy", timerState.running && phase?.label === "Easy recovery");
@@ -1982,7 +2012,7 @@ function renderFieldBrief() {
 function openFieldBrief() {
   const brief = document.querySelector("#fieldBrief");
   if (!brief) return;
-  const raw = planFor();
+  const raw = effectivePlan();
   const plan = adjustedPlan(raw, currentReadiness().color);
   const readiness = currentReadiness();
   document.querySelector("#fieldBriefWeek").textContent = `Week ${currentWeek()} of 12`;
@@ -1991,15 +2021,16 @@ function openFieldBrief() {
   const dot = document.querySelector("#fieldBriefDot");
   if (dot) { dot.className = "field-brief-readiness-dot"; if (readiness.color) dot.classList.add(readiness.color); }
   brief.hidden = false;
-  requestAnimationFrame(() => brief.classList.add("visible"));
+  brief.classList.add("visible");
   document.querySelector("#miniWorkout")?.classList.remove("visible");
   renderFieldBrief();
+  document.querySelector("#goSession").textContent=timerState.phases[timerState.phaseIndex] ? "View timer" : "Review session";
 }
 function closeFieldBrief() {
   const brief = document.querySelector("#fieldBrief");
   if (!brief) return;
   brief.classList.remove("visible");
-  setTimeout(() => { brief.hidden = true; }, 300);
+  setTimeout(() => { if(!brief.classList.contains("visible"))brief.hidden = true; }, 300);
 }
 function persistTimer() {
   state.meta.timer = timerState.phases.length ? {
@@ -2024,6 +2055,7 @@ function stopTimer(hide = true, clear = false) {
   } else {
     persistTimer();
   }
+  if (clear) document.querySelector("#goSession").textContent="Start workout";
   if (hide) {
     document.querySelector("#timerPanel").hidden = true;
     closeFieldBrief();
@@ -2059,10 +2091,15 @@ function tickTimer() {
 }
 function startTimer(kind) {
   stopTimer(false);
-  const plan = adjustedPlan(planFor(), currentReadiness().color);
+  const plan = adjustedPlan(effectivePlan(), currentReadiness().color);
+  if (!plan.minutes || outsideBlock()) return;
   let phases;
   let totalRounds = 1;
-  if (kind === "interval") {
+  if (kind === "guided") {
+    const guided = guidedPhases(plan);
+    phases = guided.phases;
+    totalRounds = guided.rounds;
+  } else if (kind === "interval") {
     const parsed = intervalPhases(plan);
     phases = parsed.phases;
     totalRounds = parsed.rounds;
@@ -2087,6 +2124,7 @@ function startTimer(kind) {
   persistTimer();
   renderTimer();
   timerState.intervalId = setInterval(tickTimer, 1000);
+  renderToday();
   openFieldBrief();
 }
 function resetTimer() {
@@ -2094,7 +2132,7 @@ function resetTimer() {
 }
 function restoreTimer() {
   const saved = state.meta.timer;
-  if (!saved || saved.programId !== state.selectedProgram || saved.date !== dateKey(activeDate())) return;
+  if (!saved || !Array.isArray(saved.phases) || outsideBlock() || currentReadiness().color==="red" || saved.programId !== state.selectedProgram || saved.date !== dateKey(activeDate())) return;
   clearInterval(timerState.intervalId);
   Object.assign(timerState, saved, { intervalId: null });
   document.querySelector("#timerPanel").hidden = false;
@@ -2103,6 +2141,7 @@ function restoreTimer() {
     if (timerState.running) timerState.intervalId = setInterval(tickTimer, 1000);
   }
   renderTimer();
+  renderToday();
 }
 
 /* ── Topbar height → CSS variable (for sticky week strip) ── */
@@ -2180,12 +2219,12 @@ function setupNavSlider() {
 }
 
 /* ── Session type swap ──────────────────────────────────────────────────── */
-function sessionTemplateFor(type) {
+function sessionTemplateFor(type, date=today()) {
   // Find the first occurrence of this type in the program for real warmup/main/cooldown
   const weeks = activeProgram().weeks;
-  const weekNum = currentWeek();
+  const weekNum = currentWeek(date);
   const weekData = weeks[Math.max(0, weekNum - 1)];
-  for (const week of weeks) {
+  for (const week of [weekData,...weeks]) {
     const found = week.days.find(d => d.type === type);
     if (found) return { ...found, week: weekNum, day: 0, weekData };
   }
@@ -2200,7 +2239,7 @@ function sessionTemplateFor(type) {
 }
 
 function activeTodaySwap() {
-  return state.meta?.todaySwap?.[dateKey(activeDate())] || null;
+  return swapFor(dateKey(today()));
 }
 
 /* ── Pre-session countdown ─────────────────────────────────────────────── */
@@ -2208,7 +2247,7 @@ function openSessionCountdown(onFinish) {
   const overlay = document.querySelector("#sessionCountdown");
   if (!overlay) { onFinish(); return; }
   let raw;
-  try { raw = planFor(); } catch (_) { raw = null; }
+  try { raw = adjustedPlan(effectivePlan(),currentReadiness().color); } catch (_) { raw = null; }
   const sessionName = raw?.title || "Today's session";
   const cue = SESSION_CUES[raw?.type] || "Eyes up. Move with intent.";
   document.querySelector("#countdownSessionName").textContent = sessionName;
@@ -2232,6 +2271,7 @@ function openSessionCountdown(onFinish) {
     clearInterval(interval);
     overlay.classList.remove("visible");
     overlay.addEventListener("transitionend", () => { overlay.hidden = true; }, { once: true });
+    setTimeout(()=>overlay.hidden=true,350);
     onFinish();
   }
 
@@ -2336,7 +2376,265 @@ function setupMainSwipe() {
   });
 }
 
+// TrainFor 2.0 • daily workout, program lifecycle and private progress
+function el(id){return document.getElementById(id)}
+function shiftDay(key,n){const d=atNoon(key); d.setDate(d.getDate()+n);return dateKey(d)}
+function prettyDay(key){return atNoon(key).toLocaleDateString("en-US",{month:"short",day:"numeric"})}
+function swapKey(date){return state.selectedProgram+"|"+date}
+function swapFor(date){
+  const key=state.meta.todaySwap?.[swapKey(date)] ?? state.meta.todaySwap?.[date];
+  return SESSION_TYPES.includes(key) ? key : null;
+}
+function effectivePlan(d=today()){
+  const swap=swapFor(dateKey(d)), base=planFor(d);
+  return swap ? {...sessionTemplateFor(swap,d),day:base.day} : base;
+}
+function beginBlock(key){
+  const program=state.selectedProgram, old=dateKey(startDate());
+  if(key===old) return true;
+  if(!confirm("Start a new block on "+prettyDay(key)+"? Your session history and measurements stay. Weekly notes and adjustments will be archived in backups.")) return false;
+  stopTimer(true,true);
+  state.archives ??= [];
+  state.archives.push({program,start:old,notes:state.weeklyNotes[program],adjustments:state.adaptive.adjustments[program],
+    decisions:state.adaptive.decisions[program],badges:state.meta.badgeUnlockedAt[program]});
+  for(const group of [state.weeklyNotes,state.adaptive.adjustments,state.adaptive.decisions,state.meta.badgeUnlockedAt,state.meta.badgeUnlocksShown]) delete group[program];
+  state.programStarts[program]=key;
+  if(state.setup) state.setup.startDate=key;
+  dedupeSessions(state);
+  return true;
+}
+function newBlock(){
+  if(dateKey(startDate())===dateKey(today())) return toast("This block already starts today.");
+  if(!beginBlock(dateKey(today())))return;
+  el("settingsDialog").close();state.meta.lastTab="today";
+  savedLocally("New block started");refreshApp();
+}
+function renderSummit(plan, log){
+  const old=today()>endDate(), early=today()<startDate(), outside=old||early;
+  const stats=weeklyStats(), done=log && log.status!=="skipped";
+  const paused=plan.type==="Rest";
+  el("dateLabel").textContent=today().toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"});
+  el("phaseLabel").textContent=outside ? (old?"Block complete":"Upcoming block") : "Week "+currentWeek()+" / 12";
+  el("routeTitle").textContent=activeProgram().shortName+"   /   "+(outside ? "12 weeks" : "Day "+(dayIndex()+1));
+  el("routeName").textContent=old?"Block complete":early?"Up next":done?(log.type==="Rest"?"Rest logged":"Workout logged"):plan.title;
+  el("routeStats").textContent=old?"Keep your logs and start a new block.":early?plan.title+" · "+prettyDay(dateKey(startDate())):done?log.type+" · "+log.minutes+" min":paused?"No training scheduled":(plan.minutes+" min    ·    Effort "+plan.effort);
+  el("goSession").textContent=old?"Start new block":early?"View plan":timerState.kind?"View timer":done?"Edit log":paused?"Log rest":"Start workout";
+  el("seeWorkout").textContent=outside?"Progress":"Details";
+  el("readinessCheck").hidden=el("todayWorkoutCard").hidden=outside;
+  el("timerTools").hidden=paused || !!timerState.kind;
+  el("minimumTodayButton").hidden=paused||done;
+  el("reduceTodayButton").hidden=paused||done;
+  el("skipTodayButton").hidden=!!log;
+  el("swapSessionBtn").hidden=done || !!timerState.kind || currentReadiness().color==="red";
+  el("todayOptions").hidden=done || !!timerState.kind;
+  el("completeTodayButton").hidden=!!timerState.kind;
+  el("sessionSwapPanel").hidden=true;
+  el("todayOptions").open=false;
+  el("weeklyMeter").innerHTML=`<div><b>Week ${currentWeek()}</b><span>${stats.uniqueDates} of ${stats.plannedSessions} training days</span><strong>${stats.cardio} min</strong></div>
+    <progress aria-label="Weekly cardio minutes" value="${stats.cardio}" max="${plannedCardioMinutes(currentWeek())}"></progress>`;
+  el("weeklyMeter").hidden=outside;
+  el("weeklyMeter").querySelector("strong").textContent=stats.cardio+" / "+plannedCardioMinutes(currentWeek())+" min";
+  el("weeklyMeter").querySelector("span").textContent=stats.uniqueDates+" of "+stats.plannedSessions+" days";
+  el("weeklyMeter").querySelector("strong").setAttribute("title","Cardio minutes this week");
+}
+function switchTab(name){ history.replaceState(null,"","#"+name);navigate(name) }
+function previewDate(date){
+  const d=atNoon(date), plan=adjustedPlan(effectivePlan(d),state.readiness[date]?.color), log=plannedSessionFor(date);
+  el("dayTitle").textContent=d.toLocaleDateString("en-US",{weekday:"long",month:"short",day:"numeric"});
+  el("dayInfo").innerHTML=outsideBlock(d)?"<p>Outside your current training block.</p>":`<p class="eyebrow">${escapeHtml(plan.title)}</p>`+workoutDetails(plan);
+  if(log)el("dayInfo").insertAdjacentHTML("afterbegin",`<p>${escapeHtml(log.type)} · ${escapeHtml(log.status)} · ${Number(log.minutes)} min</p>`);
+  el("dayLog").hidden=d>today();
+  el("dayLog").onclick=()=>{el("daySheet").close();switchTab("log");loadDate(date)};
+  el("daySheet").showModal();
+}
+function loadDate(date){
+  fillSessionForm(plannedSessionDraft(date),"planned");
+  if(outsideBlock(atNoon(date)) && !plannedSessionFor(date))startManualSession();
+}
+function updateContext(form){
+  const key=form.elements.date.value, extra=form.dataset.mode==="manual",type=form.elements.type.value;
+  el("backToPlan").hidden=!extra&&key===dateKey(today());
+  el("addExtraSession").hidden=extra;
+  if(!key)return;
+  el("logContextBar").innerHTML=`${sessionIcon(type,"")}<div><span>${prettyDay(key)} · ${extra?"Extra":"Planned"} session</span><strong>${escapeHtml(type)}</strong></div>`;
+}
+function matchesSearch(log){
+  const q=el("searchHistory").value.trim().toLowerCase();
+  return [log.type,log.status,log.date,log.notes,log.route,log.terrain].join(" ").toLowerCase().includes(q)
+}
+function guidedPhases(plan){
+  const warm=firstMinutes(plan.warmup,0)*60,cool=firstMinutes(plan.cooldown,0)*60;
+  const phases=[];
+  if(warm) phases.push({label:"Warm-up",seconds:warm});
+  let rounds=1;
+  if(plan.type==="VO₂ Intervals"){
+    const parsed=intervalPhases(plan);rounds=parsed.rounds;phases.push(...parsed.phases);
+  }else{
+    phases.push({label:plan.title,seconds:Math.max(60,plan.minutes*60-warm-cool)});
+  }
+  if(cool) phases.push({label:"Cool-down",seconds:plan.type==="VO₂ Intervals"&&!plan.originalMinutes&&!plan.adaptiveNote ? Math.max(cool,plan.minutes*60-phases.reduce((s,x)=>s+x.seconds,0)):cool});
+  return {phases,rounds}
+}
+function reviewTimer(){
+  reconcileTimer();
+  const {phaseIndex:i,phases:p,remaining:r}=timerState;
+  const elapsed=p.slice(0,i).reduce((s,x)=>s+x.seconds,0)+(p[i]?p[i].seconds-r:0);
+  const hard=p.filter(x=>x.label==="Hard interval"),easy=p.find(x=>x.label==="Easy recovery");
+  const finished=p.slice(0,i).filter(x=>x.label==="Hard interval").length;
+  stopTimer(true,true);
+  switchTab("log");
+  const draft=plannedSessionDraft();
+  draft.minutes=draft.duration=elapsed>=30?Math.round(elapsed/60):"";
+  if(hard.length) Object.assign(draft,{rounds:finished,hardSeconds:hard[0].seconds,recoverySeconds:easy.seconds});
+  fillSessionForm(draft);
+  el("sessionForm").dataset.dirty="yes";
+  el("sessionEditStatus").textContent="Review elapsed time";
+}
+function saveWeight(date,weight){
+  const row=state.checkins.findLast(x=>x.date===date);
+  if(row)row.weight=weight;else state.checkins.push({date,weight});
+}
+function trendPoints(metric){
+  const points=new Map();
+  function put(d,v){if(d && d<=dateKey(today()) && Number(v)>0 && Number.isFinite(+v))points.set(d,+v)}
+  if(metric==="minutes"){
+    for(const l of completedSessions(state.sessions))if(l.programId===state.selectedProgram) put(l.date,(points.get(l.date)||0)+Number(l.minutes));
+  }else{
+    const type=metric==="vo2"?"HKQuantityTypeIdentifierVO2Max":metric==="restingHr"?"HKQuantityTypeIdentifierRestingHeartRate":"";
+    for(const x of state.healthImport?.history?.[type]||[])put(x.d,x.v);
+    const sample=state.healthImport?.latest?.[type];
+    if(sample)put(sample.endDate?.slice(0,10),sample.value);
+    for(const item of state.weeklyCheckins)put(item.date,item[metric]);
+    if(metric==="weight")for(const item of state.checkins)put(item.date,item.weight);
+  }
+  return [...points].sort(([a],[b])=>a.localeCompare(b)).map(([d,v])=>({d,v}));
+}
+let metric="vo2";
+function plotTrend(){
+  document.querySelectorAll("[data-metric]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.metric===metric)));
+  const points=trendPoints(metric).slice(-28),n=points.length,end=points.at(-1);
+  const unit={weight:"lb",restingHr:"bpm",vo2:"mL/kg/min",minutes:"min"}[metric];
+  if(!n){el("chart").innerHTML=`<h2>Building your baseline</h2><p>${metric==="minutes"?"Complete a session to see daily training time.":"Add your first measurement below. Your trend starts with two dates."}</p>`;return}
+  const vals=points.map(p=>p.v),min=Math.min(...vals),max=Math.max(...vals);
+  const delta=+(end.v-vals[0]).toFixed(2),span=atNoon(end.d)-atNoon(points[0].d);
+  const coords=points.map(p=>[span?8+304*(atNoon(p.d)-atNoon(points[0].d))/span:160, max===min?54:93-(p.v-min)/(max-min)*78]);
+  const path=coords.map(x=>x.join(",")).join(" ");
+  const change=n>1?`${delta>0?"+":""}${delta} ${unit} since ${prettyDay(points[0].d)}`:"One measurement";
+  el("chart").innerHTML=`<div class="measurement"><strong>${+end.v.toFixed(2)} <small>${unit}</small></strong><span>${change}</span></div>
+    <svg viewBox="0 0 320 106" role="img" aria-label="Last ${n} recorded dates, from ${min} to ${max} ${unit}">
+    <defs><linearGradient id="wash" x2="0" y2="1"><stop stop-color="#86b867" stop-opacity=".46"/><stop offset="1" stop-color="#86b867" stop-opacity="0"/></linearGradient></defs>
+    <path stroke="#dee6dc" stroke-dasharray="3 4" d="M0 15H320M0 54H320M0 93H320"/>
+    ${n>1?`<polygon points="8,105 ${path} 312,105" fill="url(#wash)"/><polyline points="${path}" fill="none" stroke="#205a48" stroke-width="2.4" stroke-linejoin="round"/>`:""}
+    ${coords.map(([x,y],i)=>`<circle cx="${x}" cy="${y}" r="${i===n-1?4.5:2.9}" fill="${i===n-1?"#cbe972":"white"}" stroke="#205a48" stroke-width="1.8"><title>${prettyDay(points[i].d)} · ${vals[i]} ${unit}</title></circle>`).join("")}</svg>
+    <div class="range"><span>${prettyDay(points[0].d)}</span><span>${n>1?prettyDay(end.d):"Add another date to compare"}</span></div>
+    <details><summary>View ${n} recorded ${n===1?"day":"days"}</summary>${points.reverse().map(p=>`<div class="detail-row"><span>${escapeHtml(p.d)}</span><strong>${p.v} ${unit}</strong></div>`).join("")}</details>`;
+}
+function showCoach(){
+  const move=nextBestMove(), review=buildWeeklyReview(), recent=completedSessions(recentSessions(7)), previous=completedSessions(recentSessions(7,atNoon(shiftDay(dateKey(today()),-7))));
+  const total=a=>a.reduce((s,l)=>s+Number(l.minutes),0);
+  const message=outsideBlock()?"Choose a new start date in Settings.":effectivePlan().type==="Rest"?"Take your scheduled rest day.":move.message;
+  el("liveCoach").innerHTML=`<p class="eyebrow">Next best move</p><h2>${escapeHtml(message)}</h2><p>${outsideBlock()?"Your history stays available in Log.":effectivePlan().type==="Rest"?"Check the next session in Plan.":escapeHtml(move.why)}</p>
+    <div class="detail-row"><span>Last 7 days</span><strong>${total(recent)} min</strong></div><div class="detail-row"><span>Previous 7 days</span><strong>${total(previous)} min</strong></div>
+    <p class="coach-tip">${escapeHtml(review.suggestionText)}</p><button id="weeklyJump" class="secondary-button">Weekly review →</button>`;
+  el("weeklyJump").onclick=()=>{switchTab("progress");el("weeklySummaryCard").scrollIntoView()};
+}
+function validateBackup(input){
+  if(!input || !Array.isArray(input.sessions) || !input.meta || !input.programStarts || !Object.hasOwn(PROGRAMS,input.selectedProgram))throw Error();
+  const dateOK=d=>/^\d{4}-\d\d-\d\d$/.test(d)&&dateKey(atNoon(d))===d;
+  for(const key of Object.values(input.programStarts))if(!dateOK(key))throw Error();
+  for(const k of ["sessions","weeklyCheckins","checkins"])for(const row of input[k]||[])if(!dateOK(row.date))throw Error();
+  for(const k of ["meta","programStarts","readiness","weeklyNotes","adaptive"])if(input[k] && (Array.isArray(input[k])||typeof input[k]!=="object"))throw Error();
+  if(input.setup?.days&&!Array.isArray(input.setup.days))throw Error();
+  JSON.stringify(input,(k,v)=>{
+    if(["__proto__","constructor","prototype"].includes(k)|| (typeof v==="string" && /<\s*\/?\s*[a-z!][^>]*>/i.test(v)))throw Error();
+    return v;
+  });
+  if(input.healthImport){
+    const imp=input.healthImport;
+    if(imp.latestWorkout && typeof imp.latestWorkout.type!=="string")throw Error();
+    for(const series of Object.values(imp.history||{}))if(!Array.isArray(series)||series.some(x=>!dateOK(x.d)||!Number.isFinite(+x.v)))throw Error();
+  }
+  for(const name of ["rucks","checkins","weeklyCheckins"])if(input[name]&&!Array.isArray(input[name]))throw Error();
+  const restored=migrate(input);
+  restored.meta.timer=null;
+  return restored;
+}
+let refreshApp;
+// Read only Apple Health opening tags in bounded chunks. Raw XML stays on the device.
+async function readAppleExport(file,progress){
+  const wanted=new Set(["HKQuantityTypeIdentifierVO2Max","HKQuantityTypeIdentifierRestingHeartRate","HKQuantityTypeIdentifierHeartRate","HKQuantityTypeIdentifierWalkingHeartRateAverage","HKQuantityTypeIdentifierStepCount","HKQuantityTypeIdentifierActiveEnergyBurned","HKQuantityTypeIdentifierAppleExerciseTime","HKCategoryTypeIdentifierSleepAnalysis"]);
+  const latest={}, counts={}, daily={}, history={}, size=512*1024;
+  const decoder=new TextDecoder();
+  let rest="", root=false, finished=false, latestWorkout=null, workoutCount=0;
+  for(let start=0;start<file.size;start+=size){
+    const text=rest+decoder.decode(await file.slice(start,start+size).arrayBuffer(),{stream:start+size<file.size});
+    const i=text.lastIndexOf(">");
+    rest=text.slice(i+1);
+    if(rest.length>size*2)throw Error();
+    const part=text.slice(0,i+1);
+    root||=/<HealthData(?:\s|>)/.test(part);
+    finished||=/<\/HealthData\s*>/.test(part);
+    for(const m of part.matchAll(/<(Record|Workout)\s+([^<>]*)>/g)){
+      const attrs=Object.create(null);
+      for(const attr of m[2].matchAll(/\b(type|endDate|startDate|value|unit|workoutActivityType|duration|durationUnit)\s*=\s*(["'])(.*?)\2/g))attrs[attr[1]]=attr[3];
+      const {type,value,unit}=attrs,endDate=attrs.endDate||attrs.startDate||"";
+      if(m[1]==="Workout"){
+        workoutCount++;
+        if(!latestWorkout||endDate>latestWorkout.endDate)latestWorkout={type:attrs.workoutActivityType||"Workout",duration:attrs.duration||"",unit:attrs.durationUnit||"min",endDate};
+      }else if(wanted.has(type)){
+        counts[type]=(counts[type]||0)+1;
+        if(!latest[type]||endDate>latest[type].endDate)latest[type]={value,unit,endDate};
+        if(/Identifier(VO2Max|RestingHeartRate)$/.test(type)&&Number(value)>0&&/^\d{4}-\d\d-\d\d/.test(endDate)){
+          const day=endDate.slice(0,10);
+          daily[type]??={};
+          if(!daily[type][day]||endDate>daily[type][day].stamp)daily[type][day]={d:day,v:+value,stamp:endDate};
+        }
+      }
+    }
+    progress(Math.min(100,Math.round((start+size)*100/file.size)));
+  }
+  if(!root || !finished || (!workoutCount && !Object.keys(counts).length))throw Error();
+  for(const [k,v] of Object.entries(daily))history[k]=Object.values(v).sort((a,b)=>a.d.localeCompare(b.d)).slice(-365).map(({d,v})=>({d,v}));
+  return {fileName:file.name,importedAt:new Date().toISOString(),counts,latest,workoutCount,latestWorkout,history};
+}
+
+function bindFeatures(){
+  document.querySelector(".brand").onclick=e=>{e.preventDefault();switchTab("today")};
+  el("newBlock").onclick=newBlock;
+  el("cancelProfile").onclick=()=>el("onboarding").hidden=true;
+  el("goSession").onclick=()=>{
+    if(today()>endDate())return newBlock();
+    if(today()<startDate())return switchTab("plan");
+    if(timerState.kind)return openFieldBrief();
+    const log=plannedSessionFor();
+    if(log && log.status!=="skipped")return el("logTodayButton").click();
+    if(adjustedPlan(effectivePlan(),currentReadiness().color).type==="Rest")return el("completeTodayButton").click();
+    openSessionCountdown(()=>startTimer("guided"));
+  };
+  el("seeWorkout").onclick=()=>outsideBlock()?switchTab("progress"):el("todayWorkoutCard").scrollIntoView();
+  el("dayClose").onclick=()=>el("daySheet").close();
+  el("sessionForm").addEventListener("input",()=>el("sessionForm").dataset.dirty="yes");
+  el("backToPlan").onclick=()=>loadPlannedLogForm(true);
+  el("searchHistory").oninput=renderLog;
+  el("weeklyCheckinForm").elements.date.max=dateKey(today());
+  el("weeklyCheckinForm").elements.date.addEventListener("change",()=>{
+    const f=el("weeklyCheckinForm"), key=f.elements.date.value;
+    const entry=state.weeklyCheckins.find(x=>x.date===key&&x.programId===state.selectedProgram);
+    f.reset();f.elements.date.value=key;
+    for(const [k,v] of Object.entries(entry||{}))setFormValue(f,k,v);
+    syncDateControl(f.elements.date);
+  });
+  document.querySelectorAll("[data-metric]").forEach(btn=>btn.onclick=()=>{metric=btn.dataset.metric;plotTrend()});
+  const checkDate=()=>{
+    if(state.meta.lastOpenedDate!==dateKey(today()) && !document.hidden && !timerState.kind && !el("sessionForm").dataset.dirty) refreshApp();
+  };
+  document.addEventListener("visibilitychange",checkDate);
+  setInterval(checkDate,60000);
+}
+
 function bootstrapApp() {
+  refreshApp=renderAll;
+  bindFeatures();
 const bottomNav = document.querySelector("#bottomNav");
 if (!bottomNav) {
   console.error("TrainFor could not start: bottom navigation is missing.");
@@ -2360,7 +2658,7 @@ let scrollFrame = null;
 let navExpandLockUntil = 0;
 
 function setNavCompact(compact) {
-  bottomNav.classList.toggle("compact", compact);
+  bottomNav.classList.remove("compact");
   updateNavActiveIndicator();
 }
 
@@ -2409,15 +2707,16 @@ document.querySelector("#onboardingForm")?.addEventListener("submit", event => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(event.currentTarget));
   const days = [...event.currentTarget.querySelectorAll('input[name="days"]:checked')].map(input => Number(input.value));
+  if(data.startDate!==dateKey(startDate()) && !beginBlock(data.startDate)) return;
   state.setup = {
-    ...profile(), heightIn: Number(data.heightIn), weight: Number(data.weight),
+    ...profile(), heightIn: Number(data.heightIn)||null, weight: Number(data.weight)||null,
     goalWeight: Number(data.goalWeight) || null, goalComposition: data.goalComposition,
     gymAccess: data.gymAccess, hikingGoal: data.hikingGoal, injuries: data.injuries || "None",
     startDate: data.startDate, days, completed: true
   };
   state.programStarts[state.selectedProgram] = data.startDate;
   const body = latest(state.checkins);
-  if (!body || Number(body.weight) !== Number(data.weight)) state.checkins.push({ date: data.startDate, weight: Number(data.weight) });
+  if (data.weight && Number(body?.weight)!==Number(data.weight)) saveWeight(dateKey(today()), Number(data.weight));
   document.querySelector("#onboarding").hidden = true;
   savedLocally("Training block ready ✓");
   renderAll();
@@ -2429,6 +2728,10 @@ document.querySelectorAll(".date-control input[type='date']").forEach(input => {
 syncDateControls();
 
 document.querySelectorAll("[data-readiness]").forEach(button => button.addEventListener("click", () => {
+  if (timerState.kind && button.dataset.readiness !== currentReadiness().color) {
+    if (button.dataset.readiness !== "red" && !confirm("Close the current timer and change readiness?")) return;
+    stopTimer(true,true);
+  }
   state.readiness[dateKey(activeDate())] = { color: button.dataset.readiness, note: document.querySelector("#readinessNote").value.trim() };
   savedLocally();
   renderToday();
@@ -2459,7 +2762,7 @@ document.querySelector("#completeTodayButton")?.addEventListener("click", () => 
   if (!showNewBadge(earnedBefore)) showReward();
 });
 document.querySelector("#reduceTodayButton")?.addEventListener("click", () => {
-  state.readiness[dateKey(activeDate())] = { color: "yellow", note: document.querySelector("#readinessNote").value.trim() };
+  document.querySelector('[data-readiness="yellow"]').click();
   savedLocally("Yellow version ready ✓");
   renderToday();
 });
@@ -2479,6 +2782,7 @@ document.querySelector("#skipTodayButton")?.addEventListener("click", () => {
 // Session type swap
 document.querySelector("#swapSessionBtn")?.addEventListener("click", () => {
   // Ensure meta exists
+  if (timerState.kind) return;
   if (!state.meta.todaySwap) state.meta.todaySwap = {};
   const panel = document.querySelector("#sessionSwapPanel");
   if (!panel) return;
@@ -2498,16 +2802,17 @@ document.querySelector("#swapCancelBtn")?.addEventListener("click", () => {
 document.querySelector("#sessionTypeChips")?.addEventListener("click", e => {
   const chip = e.target.closest(".session-type-chip");
   if (!chip) return;
+  if (timerState.kind) return;
   if (!state.meta.todaySwap) state.meta.todaySwap = {};
-  state.meta.todaySwap[dateKey(activeDate())] = chip.dataset.type;
+  state.meta.todaySwap[swapKey(dateKey(today()))] = chip.dataset.type;
   saveState();
   document.querySelector("#sessionSwapPanel").hidden = true;
   renderToday();
 });
 // Reset swap badge handler — delegated since it's injected dynamically
 document.querySelector("#todayWorkoutCard")?.addEventListener("click", e => {
-  if (!e.target.closest("#resetSwapBtn")) return;
-  if (state.meta.todaySwap) delete state.meta.todaySwap[dateKey(activeDate())];
+  if (!e.target.closest("#resetSwapBtn")||timerState.kind) return;
+  if (state.meta.todaySwap) delete state.meta.todaySwap[swapKey(dateKey(today()))];
   saveState();
   renderToday();
 });
@@ -2522,20 +2827,15 @@ document.querySelector("#timerStartBtn")?.addEventListener("click", () => {
 // Week strip — tap a past day to open its log entry
 document.querySelector("#weekStrip")?.addEventListener("click", e => {
   const btn = e.target.closest(".week-day");
-  if (!btn || btn.disabled || btn.classList.contains("future")) return;
+  if (!btn || btn.disabled) return;
   const key = btn.dataset.date;
-  if (key === dateKey(today())) return; // already on today
-  navigate("log");
-  const dateInput = document.querySelector('[name="date"]');
-  if (dateInput) {
-    dateInput.value = key;
-    dateInput.dispatchEvent(new Event("change", { bubbles: true }));
-  }
+  previewDate(key);
 });
 
 document.querySelector("#fieldBriefBack")?.addEventListener("click", closeFieldBrief);
 document.querySelector("#fieldBriefPause")?.addEventListener("click", () => {
   if (timerState.running) {
+    reconcileTimer();
     clearInterval(timerState.intervalId);
     timerState.intervalId = null;
     timerState.running = false;
@@ -2550,15 +2850,7 @@ document.querySelector("#fieldBriefPause")?.addEventListener("click", () => {
   renderTimer();
 });
 document.querySelector("#fieldBriefDone")?.addEventListener("click", () => {
-  closeFieldBrief();
-  stopTimer(true, true);
-  const earnedBefore = earnedBadgeWeeks();
-  upsertTodaySession("completed");
-  savedLocally("Session complete ✓");
-  renderToday();
-  renderProgress();
-  pulseRing("#readinessRing");
-  if (!showNewBadge(earnedBefore)) showReward();
+  reviewTimer();
 });
 document.querySelector("#timerPause")?.addEventListener("click", () => {
   if (timerState.running) {
@@ -2576,10 +2868,9 @@ document.querySelector("#timerPause")?.addEventListener("click", () => {
   renderTimer();
 });
 document.querySelector("#timerReset")?.addEventListener("click", resetTimer);
-document.querySelector("#timerStop")?.addEventListener("click", () => stopTimer(true, true));
+document.querySelector("#timerStop")?.addEventListener("click", () => {stopTimer(true,true);renderToday()});
 document.querySelector("#timerFinish")?.addEventListener("click", () => {
-  stopTimer(true, true);
-  document.querySelector("#logTodayButton").click();
+  reviewTimer();
 });
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && timerState.running) {
@@ -2627,7 +2918,7 @@ document.querySelector("#sessionHistory")?.addEventListener("click", event => {
 });
 document.querySelector("#sessionForm")?.elements.date?.addEventListener("change", event => {
   const form = document.querySelector("#sessionForm");
-  if (form?.dataset.mode === "planned") fillSessionForm(plannedSessionDraft(event.target.value), "planned");
+  if (form?.dataset.mode === "planned" && event.target.value) loadDate(event.target.value);
 });
 document.querySelector("#sessionType")?.addEventListener("change", event => {
   // Update dynamic fields only — never reset the form when the user picks a different type
@@ -2643,9 +2934,14 @@ document.querySelector("#sessionForm")?.addEventListener("submit", event => {
   event.preventDefault();
   const earnedBefore = earnedBadgeWeeks();
   const data = collectSessionForm(event.currentTarget);
+  if (outsideBlock(atNoon(data.date)) && data.source==="planned" && !plannedSessionFor(data.date)) data.source="manual", data.id=manualSessionId(data.date,data.type);
   const session = upsertSession(data);
   upsertRuckForSession(session);
-  if (session.source === "planned") state.meta.todayNotes[session.date] = session.notes;
+  if (session.source === "planned") {
+    state.meta.todayNotes[swapKey(session.date)] = session.notes;
+    state.meta.todaySwap ??= {};
+    state.meta.todaySwap[swapKey(session.date)]=session.type===session.plannedType?"":session.type;
+  }
   event.currentTarget.reset();
   populateSessionTypes();
   loadPlannedLogForm(true);
@@ -2659,8 +2955,8 @@ document.querySelector("#weeklyCheckinForm")?.addEventListener("submit", event =
   ["vo2","restingHr","weight","longestDistance","routeAvgHr","energy","sleep","confidence"].forEach(key => data[key] = Number(data[key]) || 0);
   data.programId = state.selectedProgram;
   const existing = state.weeklyCheckins.findIndex(item => item.date === data.date && item.programId === state.selectedProgram);
-  if (existing >= 0) state.weeklyCheckins[existing] = data; else state.weeklyCheckins.push(data);
-  if (data.weight) state.checkins.push({ date: data.date, weight: data.weight });
+  if (existing >= 0) state.weeklyCheckins[existing] = {...state.weeklyCheckins[existing],...Object.fromEntries(Object.entries(data).filter(([,v])=>!!v))}; else state.weeklyCheckins.push(data);
+  if (data.weight) saveWeight(data.date,data.weight);
   savedLocally("Weekly check-in saved ✓");
   renderProgress(); renderToday();
 });
@@ -2720,7 +3016,11 @@ document.querySelectorAll("#phaseTabs button").forEach(button => button.addEvent
 }));
 function changeProgram(value) {
   if (!PROGRAMS[value]) return;
-  state.selectedProgram = value; savedLocally(); renderAll();
+  if (state.selectedProgram===value) return;
+  stopTimer(true,true);
+  state.selectedProgram = value;
+  state.programStarts[value] ??= dateKey(today());
+  savedLocally(); renderAll();
 }
 document.querySelector("#programSelector")?.addEventListener("change", event => changeProgram(event.target.value));
 document.querySelector("#settingsProgramSelector")?.addEventListener("change", event => changeProgram(event.target.value));
@@ -2738,7 +3038,7 @@ document.querySelector("#exportData")?.addEventListener("click", () => {
   state.meta.lastSavedAt = state.meta.lastBackupAt;
   saveState();
   renderSavedState();
-  const blob = new Blob([JSON.stringify({ version: 5, exportedAt: state.meta.lastBackupAt, state }, null, 2)], { type: "application/json" });
+  const blob = new Blob([writeBlocked ? localStorage.getItem(STORAGE_KEY) : JSON.stringify({ version: 5, exportedAt: state.meta.lastBackupAt, state }, null, 2)], { type: "application/json" });
   downloadBlob(blob, `trainfor-backup-${dateKey(today())}.json`);
   toast("Private backup exported ✓");
 });
@@ -2750,39 +3050,32 @@ document.querySelector("#exportCsv")?.addEventListener("click", () => {
 document.querySelector("#importData")?.addEventListener("change", async event => {
   try {
     const parsed = JSON.parse(await event.target.files[0].text());
-    if (!parsed.state) throw new Error();
-    state = migrate(parsed.state); savedLocally("Backup restored ✓"); renderAll(); dialog.close();
+    const candidate = validateBackup(parsed.state);
+    if(!confirm("Restore "+candidate.sessions.length+" sessions? This replaces the current data on this device. Export your current backup first.")) return;
+    if(writeBlocked) throw Error();
+    localStorage.setItem(STORAGE_KEY,JSON.stringify(candidate));
+    clearInterval(timerState.intervalId);
+    Object.assign(timerState,{intervalId:null,kind:null,running:false,phases:[],deadline:null});
+    document.querySelector("#timerPanel").hidden=true;
+    state=candidate; savedLocally("Backup restored ✓"); renderAll(); dialog.close();
   } catch { toast("Backup file is not valid"); }
   event.target.value = "";
 });
 document.querySelector("#healthImport")?.addEventListener("change", async event => {
   const file = event.target.files[0]; if (!file) return;
   try {
-    const xml = new DOMParser().parseFromString(await file.text(), "application/xml");
-    if (xml.querySelector("parsererror") || !xml.querySelector("HealthData")) throw new Error();
-    const wanted = ["HKQuantityTypeIdentifierVO2Max","HKQuantityTypeIdentifierRestingHeartRate","HKQuantityTypeIdentifierHeartRate","HKQuantityTypeIdentifierWalkingHeartRateAverage","HKQuantityTypeIdentifierStepCount","HKQuantityTypeIdentifierActiveEnergyBurned","HKQuantityTypeIdentifierAppleExerciseTime","HKCategoryTypeIdentifierSleepAnalysis"];
-    const counts = {}, latestValues = {};
-    xml.querySelectorAll("Record").forEach(record => {
-      const type = record.getAttribute("type"); if (!wanted.includes(type)) return;
-      counts[type] = (counts[type] || 0) + 1;
-      const endDate = record.getAttribute("endDate") || "";
-      if (!latestValues[type] || endDate > latestValues[type].endDate) latestValues[type] = { value: record.getAttribute("value"), unit: record.getAttribute("unit"), endDate };
-    });
-    const workouts = [...xml.querySelectorAll("Workout")];
-    const latestWorkout = workouts.map(workout => ({
-      type: workout.getAttribute("workoutActivityType") || "Workout",
-      duration: workout.getAttribute("duration") || "",
-      unit: workout.getAttribute("durationUnit") || "min",
-      endDate: workout.getAttribute("endDate") || workout.getAttribute("startDate") || ""
-    })).sort((a, b) => String(a.endDate).localeCompare(String(b.endDate))).at(-1) || null;
-    state.healthImport = { fileName: file.name, importedAt: new Date().toISOString(), counts, latest: latestValues, workoutCount: workouts.length, latestWorkout };
+    event.target.disabled=true;
+    const original=state.healthImport;
+    const summary=await readAppleExport(file,p=>el("healthImportSummary").textContent="Reading Apple Health · "+p+"%");
+    if(original!==state.healthImport)return;
+    state.healthImport=summary;
     savedLocally("Apple Health imported ✓"); renderHealthSummary(); renderProgress(); renderToday();
-  } catch { toast("Choose the extracted Apple Health export.xml file"); }
+  } catch { el("healthImportSummary").textContent="Choose the extracted Apple Health export.xml file. Previous import kept."; } finally {event.target.disabled=false;}
   event.target.value = "";
 });
 document.querySelector("#resetData")?.addEventListener("click", () => {
   if (!confirm("Reset all local TrainFor data on this device?")) return;
-  state = initialState(); saveState(); dialog.close(); renderAll(); showOnboarding();
+  stopTimer(true,true); state = initialState(); writeBlocked=false; saveState(); dialog.close(); renderAll();
 });
 
 function populateSessionTypes() {
@@ -2801,12 +3094,12 @@ function renderHealthSummary() {
   const metricText = type => {
     const item = latestMetric(type);
     if (!item) return "—";
-    const date = item.endDate ? new Date(item.endDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "date unknown";
+    const date = item.endDate ? atNoon(item.endDate.slice(0,10)).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "date unknown";
     return `${item.value || "—"}${item.unit ? ` ${item.unit}` : ""} · ${date}`;
   };
   const workout = health.latestWorkout;
   el.innerHTML = [
-    ["File", escapeHtml(health.fileName)],
+    ["File", health.fileName],
     ["Relevant records", count.toLocaleString()],
     ["Workout records", Number(health.workoutCount || 0).toLocaleString()],
     ["VO₂ max", metricText("HKQuantityTypeIdentifierVO2Max")],
@@ -2815,10 +3108,15 @@ function renderHealthSummary() {
     ["Walking HR avg", metricText("HKQuantityTypeIdentifierWalkingHeartRateAverage")],
     ["Exercise minutes", metricText("HKQuantityTypeIdentifierAppleExerciseTime")],
     ["Latest workout", workout ? `${workout.type.replace("HKWorkoutActivityType", "")} · ${workout.duration || "—"} ${workout.unit || "min"}` : "—"]
-  ].map(([label, value]) => `<div class="detail-row"><span>${label}</span><strong>${value}</strong></div>`).join("");
+  ].map(([label, value]) => `<div class="detail-row"><span>${label}</span><strong>${escapeHtml(value)}</strong></div>`).join("");
 }
 function renderAll() {
-  renderProgramSelectors(); populateSessionTypes(); renderToday(); renderPlan(); renderLog(); renderProgress(); renderCoach(); renderHealthSummary();
+  const activePhase=activeProgram().weeks[currentWeek()-1].phase;
+  document.querySelectorAll("#phaseTabs button").forEach(b=>b.classList.toggle("active",+b.dataset.phase===activePhase));
+  document.querySelector("#sessionForm").dataset.mode="";
+  document.querySelector(".plan-heading h1").textContent=activeProgram().name;
+  document.querySelector("#weeklyCheckinForm").reset();
+  renderProgramSelectors(); populateSessionTypes(); renderToday(); renderPlan(activePhase); renderLog(); renderProgress(); renderCoach(); renderHealthSummary();
   restoreTimer();
   renderSavedState();
   const todayKey = dateKey(today());
@@ -2827,7 +3125,7 @@ function renderAll() {
   const target = sameDay ? remembered : "today";
   history.replaceState(null, "", `#${target}`);
   navigate(target);
-  if (!state.setup?.completed) showOnboarding();
+  document.querySelector("#onboarding").hidden=true;
 }
 
 let waitingWorker = null;
@@ -2838,7 +3136,7 @@ function showUpdateBanner(worker) {
   if (banner) banner.hidden = false;
 }
 async function registerServiceWorker() {
-  if (!("serviceWorker" in navigator) || location.protocol === "file:") return;
+  if (!("serviceWorker" in navigator) || location.protocol === "file:" || document.documentElement.hasAttribute("data-portable")) return;
   const registration = await navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" });
   serviceWorkerRegistration = registration;
   if (registration.waiting && navigator.serviceWorker.controller) showUpdateBanner(registration.waiting);
@@ -2850,7 +3148,9 @@ async function registerServiceWorker() {
       }
     });
   });
+  const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if(!hadController && !waitingWorker) return;
     document.querySelector("#updateBanner")?.setAttribute("hidden", "");
     location.reload();
   }, { once: true });
